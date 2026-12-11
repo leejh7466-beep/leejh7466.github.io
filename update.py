@@ -275,8 +275,24 @@ def wgs84_to_katec(lat, lon):
 
 
 # ───────────── 오피넷 API ─────────────
+KEY_PARAM = "certkey"                       # detect_key_param() 이 실제 이름을 정합니다
+
+
+def detect_key_param(key):
+    """인증키 항목 이름이 키 발급 경로에 따라 code / certkey 로 달라 둘 다 시험합니다."""
+    global KEY_PARAM
+    for name in ("code", "certkey"):
+        KEY_PARAM = name
+        if opinet("avgAllPrice", key):
+            print("인증 방식 확인: %s" % name)
+            return
+    sys.exit("code, certkey 두 방식 모두 빈 결과입니다. 오피넷에서 발급받은 일반 API 키인지, "
+             "Secret OPINET_KEY 에 정확히 붙여넣었는지 확인하세요.")
+
+
 def opinet(path, key, **params):
-    params.update(certkey=key, out="json")
+    params[KEY_PARAM] = key
+    params["out"] = "json"
     url = "https://www.opinet.co.kr/api/%s.do?%s" % (path, urllib.parse.urlencode(params))
     for attempt in range(3):
         try:
@@ -302,6 +318,7 @@ def is_gwangju(addr):
 
 
 def fetch_stations(key):
+    detect_key_param(key)
     ids = set()
     lat = 35.04
     while lat <= 35.29:                     # 약 6.6km 간격, 반경 5km 원으로 광주 전역 포함
@@ -315,7 +332,7 @@ def fetch_stations(key):
             lon += 0.07
         lat += 0.06
     if not ids:
-        sys.exit("주유소가 한 곳도 조회되지 않았습니다. 인증키를 확인하세요.")
+        sys.exit("인증은 됐지만 주유소가 한 곳도 조회되지 않았습니다.")
     print("주변 포함 %d곳 상세정보 조회 중..." % len(ids))
     out = []
     for uid in sorted(ids):
