@@ -283,16 +283,25 @@ def wgs84_to_katec(lat, lon):
 KEY_PARAM = "certkey"                       # detect_key_param() 이 실제 이름을 정합니다
 
 
+class ApiDown(Exception):
+    """오피넷을 일시적으로 쓸 수 없는 상태(빈 응답, 점검, 호출 한도). 코드 오류와 구분한다."""
+
+
 def detect_key_param(key):
     """인증키 항목 이름이 키 발급 경로에 따라 code / certkey 로 달라 둘 다 시험합니다."""
     global KEY_PARAM
-    for name in ("code", "certkey"):
-        KEY_PARAM = name
-        if opinet("avgAllPrice", key):
-            print("인증 방식 확인: %s" % name)
-            return
-    sys.exit("code, certkey 두 방식 모두 빈 결과입니다(누적 호출 %d회). 인증키 오류이거나 "
-             "오피넷 일일 호출 한도(1,500회) 초과·점검일 수 있습니다." % CALLS["n"])
+    # 오피넷은 점검·한도 초과 때도 오류 문구 없이 빈 목록만 돌려주므로, 넉넉히 기다리며 다시 확인한다
+    for wait in (60, 180, 300, 600, 0):
+        for name in ("code", "certkey"):
+            KEY_PARAM = name
+            if opinet("avgAllPrice", key):
+                print("인증 방식 확인: %s" % name)
+                return
+        if wait:
+            print("오피넷이 빈 응답입니다. %d초 후 다시 확인합니다." % wait)
+            time.sleep(wait)
+    raise ApiDown("오피넷이 계속 빈 응답입니다(누적 호출 %d회). 점검이나 일일 호출 한도(1,500회) "
+                  "초과로 보입니다. 인증키 문제라면 이전 실행도 실패했을 것입니다." % CALLS["n"])
 
 
 CALLS = {"n": 0}
@@ -321,7 +330,7 @@ def opinet(path, key, **params):
             if attempt < 3:
                 time.sleep((3, 10, 30)[attempt])
     # 인증키가 노출되지 않도록 키 값은 지우고 원인만 남긴다
-    sys.exit("오피넷 호출 실패(%s, 누적 %d회): %s" % (path, CALLS["n"], why.replace(key, "***")))
+    raise ApiDown("오피넷 호출 실패(%s, 누적 %d회): %s" % (path, CALLS["n"], why.replace(key, "***")))
 
 
 def norm_addr(addr):
@@ -353,7 +362,7 @@ def fetch_stations(key):
             lon += 0.07
         lat += 0.06
     if not ids:
-        sys.exit("인증은 됐지만 주유소가 한 곳도 조회되지 않았습니다.")
+        raise ApiDown("인증은 됐지만 주유소가 한 곳도 조회되지 않았습니다.")
     STATS["ids"] = len(ids)
     print("주변 포함 %d곳 상세정보 조회 중..." % len(ids))
     out = []
@@ -406,8 +415,9 @@ def search_missing(key, found, seen):
             continue
         try:
             rows = opinet("searchByName", key, osnm=word)
-        except SystemExit:                    # 검색 실패는 건너뛰고 지도는 갱신
-            continue
+        except ApiDown:                       # 검색이 막히면 더 시도하지 않고 지도는 갱신
+            print("상호 검색을 쓸 수 없어 건너뜁니다.")
+            break
         for r in rows:
             uid = r.get("UNI_ID")
             addr = r.get("NEW_ADR") or r.get("VAN_ADR") or ""
@@ -667,13 +677,13 @@ def main():
         sys.exit("OPINET_KEY 가 없습니다. 저장소 Settings > Secrets and variables > Actions 에 등록하세요.")
     found = fetch_stations(key)
     if STATS["empty"] > 100:
-        sys.exit("상세정보 응답이 비어 있는 곳이 너무 많아 갱신하지 않습니다(호출 한도 초과 가능, 누적 %d회)." % CALLS["n"])
+        raise ApiDown("상세정보 응답이 비어 있는 곳이 너무 많아 갱신하지 않습니다(호출 한도 초과 가능, 누적 %d회)." % CALLS["n"])
     stations = combine(found)
     add_hours(stations)
     priced = sum(1 for s in stations if s["lat"])
     print("광주 주유소 %d곳 조회 / 가맹 %d곳 중 가격 연결 %d곳" % (len(found), len(stations), priced))
     if not priced:
-        sys.exit("가격이 연결된 곳이 없어 사이트를 갱신하지 않습니다.")
+        raise ApiDown("가격이 연결된 곳이 없어 사이트를 갱신하지 않습니다.")
     now = dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
     data = {"demo": False, "generated": now.strftime("%Y-%m-%d %H:%M"),
             "stamp": int(now.timestamp() * 1000), "stations": stations}
@@ -687,6 +697,10 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except ApiDown as e:
+        # 오피넷 쪽 사정이므로 실패로 처리하지 않는다. 사이트는 직전 내용이 그대로 유지된다
+        print("::notice title=주유소 지도 갱신 건너뜀::%s" % str(e).replace("\n", " "))
+        sys.exit(75)
     except SystemExit as e:
         if isinstance(e.code, str):          # Actions 실행 화면 '주석'에 사유가 보이도록 한다
             print("::error title=주유소 지도 갱신 실패::%s" % e.code.replace("\n", " "))

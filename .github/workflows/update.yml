@@ -1,28 +1,48 @@
 name: 주유소 지도 갱신
+
 on:
-  workflow_dispatch:
+  workflow_dispatch:        # Actions 탭에서 수동 실행
   push:
     branches: [main]
   schedule:
-    - cron: "17 22,3,9 * * *"
+    - cron: "17 22 * * *"   # 한국시간 07:17, 하루 1회
+
 permissions:
   contents: read
+
 concurrency:
   group: pages
   cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      skipped: ${{ steps.build.outputs.skipped }}
     steps:
       - uses: actions/checkout@v6
-      - run: python3 update.py
+      - id: build
+        run: |
+          set +e
+          python3 update.py
+          code=$?
+          set -e
+          if [ "$code" -eq 75 ]; then
+            echo "오피넷을 지금 쓸 수 없어 이번 갱신을 건너뜁니다. 사이트는 직전 내용이 유지됩니다."
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          exit "$code"
         env:
           OPINET_KEY: ${{ secrets.OPINET_KEY }}
-      - uses: actions/upload-pages-artifact@v4
+      - if: steps.build.outputs.skipped != 'true'
+        uses: actions/upload-pages-artifact@v4
         with:
           path: _site
+
   deploy:
     needs: build
+    if: needs.build.outputs.skipped != 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write
