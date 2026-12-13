@@ -291,7 +291,7 @@ def detect_key_param(key):
     """인증키 항목 이름이 키 발급 경로에 따라 code / certkey 로 달라 둘 다 시험합니다."""
     global KEY_PARAM
     # 오피넷은 점검·한도 초과 때도 오류 문구 없이 빈 목록만 돌려주므로, 넉넉히 기다리며 다시 확인한다
-    for wait in (60, 180, 300, 600, 0):
+    for wait in (60, 180, 300, 0):
         for name in ("code", "certkey"):
             KEY_PARAM = name
             if opinet("avgAllPrice", key):
@@ -502,7 +502,7 @@ footer{font-size:11px;color:#667085;padding:5px 12px;background:#fff}
 @media(max-width:760px){
  body{height:auto;min-height:100dvh}
  main{flex-direction:column;flex:none}
- #map{flex:none;height:46dvh;min-height:300px}
+ #map{flex:none;height:42dvh;min-height:240px;max-height:380px}
  #list{width:100%;flex:none;overflow:visible;padding:8px 10px 28px}
  select,button,input[type=search],label.chk{min-height:40px;font-size:14px}
  .bar{gap:7px}
