@@ -486,6 +486,8 @@ main{flex:1;display:flex;min-height:0}
 #list{width:370px;overflow:auto;padding:8px;background:#f5f6f8}
 .card{background:#fff;border:1px solid #e1e4e9;border-radius:10px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
 .card.best{border:2px solid #1769e0}
+.card:active{background:#f0f5ff}
+.card{-webkit-tap-highlight-color:rgba(23,105,224,.12)}
 .name{font-weight:700;font-size:14px}
 .sub{font-size:12px;color:#667085;margin-top:3px}
 .price{display:flex;gap:14px;margin:6px 0 2px;font-size:13px}
@@ -497,7 +499,21 @@ main{flex:1;display:flex;min-height:0}
 a{color:#1769e0;text-decoration:none}
 footer{font-size:11px;color:#667085;padding:5px 12px;background:#fff}
 #stale{background:#fde2e1;color:#912018;padding:6px 14px;font-size:13px}
-@media(max-width:760px){main{flex-direction:column}#map{flex:none;height:44dvh}#list{width:100%;flex:1}}
+@media(max-width:760px){
+ body{height:auto;min-height:100dvh}
+ main{flex-direction:column;flex:none}
+ #map{flex:none;height:46dvh;min-height:300px}
+ #list{width:100%;flex:none;overflow:visible;padding:8px 10px 28px}
+ select,button,input[type=search],label.chk{min-height:40px;font-size:14px}
+ .bar{gap:7px}
+ .card{padding:13px 14px;margin-bottom:9px}
+ .name{font-size:15px}
+ .sub{font-size:13px}
+ .price{font-size:14px}
+ .price b{font-size:19px}
+ .tag{font-size:12px;padding:2px 7px}
+ h1{font-size:16px}
+}
 </style></head><body>
 <header><h1>⛽ 광주 상생카드 · 디지털 온누리 주유소</h1>
 <div class="nav"><a class="on" href="./">⛽ 주유소 지도</a><a href="merchants.html">🛒 전체 가맹점</a></div>
@@ -568,7 +584,13 @@ function render(fit) {
     const el = document.createElement("div");
     el.className = "card" + (s[fuel] === low ? " best" : "");
     el.innerHTML = html;
-    el.onclick = e => { if (e.target.tagName !== "A" && map && s.lat) { map.setView([s.lat,s.lon], 15); marks[s.id].openPopup(); } };
+    el.onclick = e => {
+      if (e.target.tagName === "A" || !map || !s.lat) return;
+      map.setView([s.lat,s.lon], 15);
+      marks[s.id].openPopup();
+      if (matchMedia("(max-width:760px)").matches)
+        $("map").scrollIntoView({behavior: "smooth", block: "start"});
+    };
     $("list").appendChild(el);
     if (map && s.lat) marks[s.id] = L.marker([s.lat,s.lon], {icon: L.divIcon({className:"", iconSize:[52,22], iconAnchor:[26,11],
       html:`<div class="pin ${s.s && s.o ? "pb" : s.s ? "ps" : "po"}">${s[fuel] ? s[fuel].toLocaleString() : "-"}</div>`})}).bindPopup(html).addTo(layer);
