@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>광주 상생·온누리 전체 가맹점</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#1c2430;background:#f5f6f8;display:flex;flex-direction:column;height:100dvh}
+header{padding:10px 14px;background:#fff;border-bottom:1px solid #e1e4e9}
+h1{font-size:17px;margin:0 0 8px}
+.nav{font-size:13px;margin-bottom:8px}
+.nav a{display:inline-block;padding:4px 10px;border:1px solid #cfd4dc;border-radius:999px;margin-right:6px;background:#fff}
+.nav a.on{background:#1769e0;border-color:#1769e0;color:#fff;font-weight:700}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+select,button,input[type=search],label.chk{font:inherit;font-size:13px;padding:6px 9px;border:1px solid #cfd4dc;border-radius:8px;background:#fff;color:inherit}
+input[type=search]{flex:1;min-width:140px}
+label.chk{display:inline-flex;align-items:center;gap:5px;cursor:pointer}
+#info{font-size:12px;color:#667085;margin-top:6px}
+main{flex:1;overflow:auto;padding:8px;min-height:0}
+.card{background:#fff;border:1px solid #e1e4e9;border-radius:10px;padding:10px 12px;margin:0 auto 8px;max-width:760px}
+.name{font-weight:700;font-size:14px}
+.sub{font-size:12px;color:#667085;margin-top:3px}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:5px;margin-right:4px;margin-top:4px}
+.s{background:#e3f0ff;color:#0b4fb3}.o{background:#ffe9dc;color:#a3400c}.b{background:#f3edff;color:#5b2bbf}.m{background:#e2f5e6;color:#186a2b}
+a{color:#1769e0;text-decoration:none}
+#more[hidden]{display:none}
+#more{display:block;margin:4px auto 20px;padding:9px 18px;font-weight:700}
+footer{font-size:11px;color:#667085;padding:5px 12px;background:#fff}
+</style></head><body>
+<header>
+<h1>🛒 광주 상생카드 · 디지털 온누리 전체 가맹점</h1>
+<div class="nav"><a href="./">⛽ 주유소 지도</a><a class="on" href="merchants.html">🛒 전체 가맹점</a></div>
+<div class="bar">
+<select id="gu"></select>
+<select id="big"><option value="">업종 전체</option></select>
+<select id="pay"><option value="0">둘 중 하나라도</option><option value="1">광주상생카드</option><option value="2">디지털 온누리</option><option value="3">둘 다 가능</option></select>
+<label class="chk"><input type="checkbox" id="mk">전통시장·상점가</label>
+<input type="search" id="q" placeholder="가게 이름 · 주소 · 업종 검색">
+</div>
+<div id="info">자료를 불러오는 중입니다…</div>
+</header>
+<main><div id="list"></div><button id="more" hidden>더 보기</button></main>
+<footer>가맹: 광주상생카드 2026-10-06 · 디지털온누리 2026-10-31 기준 · 결제 가능 여부는 가게에서 확인하세요</footer>
+<script>
+const FILE = {"동구":"dong","서구":"seo","남구":"nam","북구":"buk","광산구":"gwangsan"};
+const BIG = [["자동차",/자동차|카센|주유|세차|타이어|정비|렌트|오토바이|차량|모터|주차/],
+["의료·약국",/병원|의원|한의|약국|치과|보건|의료|의약|한약|조산|수의/],
+["학원·교육",/학원|교육|교습|유치원|유아원|어린이집|독서실|학습|보육|강습/],
+["미용·목욕",/미용|이용원|이용실|피부|네일|에스테|사우나|목욕|화장품|이발|헤어|안마|마사지/],
+["카페·간식",/커피|제과|빵|아이스크림|음료|떡|과자|스넥|분식|차류|다방/],
+["음식점",/한식|중식|중국식|일식|일본|서양|양식|음식|갈비|고기|정육식당|치킨|닭|횟집|회집|식당|뷔페|탕|국수|면류|피자|햄버거|패스트|도시락|주점|호프|술집|유흥|단체급식|출장|배달/],
+["마트·식품",/슈퍼|마트|편의점|농축수산|농산|수산|축산|청과|정육|식품|쌀|곡물|반찬|건강원|건강식품|주류|홍삼|인삼|젓갈|김치|가공식품|제조|미곡|건어물|건강식/],
+["의류·잡화",/의류|정장|캐주얼|아동복|내의|한복|신발|가방|피혁|시계|귀금속|안경|악세|스포츠|레져용품|완구|문구|서적|도서|가구|침구|커튼|주방|그릇|철물|공구|전기|전자|가전|컴퓨터|통신기기|핸드폰|자전거|꽃|화원|애완|사료|비료|종묘|페인트|건재|인테리어|조명|도배|유리|타일|기타소매|가정용품|생활용품|잡화|카페트|커텐|천막|지물|건축자재|보일러|펌프|냉열|공예|민예|맞춤복/],
+["여가·숙박",/숙박|모텔|호텔|펜션|여관|여행|관광|노래|당구|볼링|헬스|골프|수영|스크린|레저|레져|공연|극장|영화|오락|게임|피씨|PC|낚시|승마|스키|체육|찜질/],
+["생활·서비스",/세탁|수선|수리|인쇄|사진|부동산|이사|택배|운송|통신|보험|사무|복지|장례|예식|대행|서비스|용역|관리|상권/]];
+const PAGE = 300;
+const $ = id => document.getElementById(id);
+let D = null, rows = [], shown = 0;
+
+function bigOf(cat){ for (const [n, re] of BIG) if (re.test(cat)) return n; return "기타"; }
+function esc(t){ return String(t == null ? "" : t).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function save(k, v){ try { localStorage.setItem(k, v); } catch (e) {} }
+function read(k){ try { return localStorage.getItem(k); } catch (e) { return null; } }
+
+for (const gu in FILE) $("gu").insertAdjacentHTML("beforeend", `<option>${gu}</option>`);
+$("gu").value = read("gu") && FILE[read("gu")] ? read("gu") : "서구";
+
+async function load(){
+  const gu = $("gu").value;
+  save("gu", gu);
+  $("info").textContent = gu + " 자료를 불러오는 중입니다…";
+  $("list").innerHTML = ""; $("more").hidden = true;
+  try {
+    const res = await fetch("data/" + FILE[gu] + ".json", {cache: "no-cache"});
+    if (!res.ok) throw new Error(res.status);
+    D = await res.json();
+  } catch (e) {
+    D = null;
+    $("info").textContent = gu + " 자료를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.";
+    return;
+  }
+  D.bigOf = D.cats.map(bigOf);
+  const have = [...new Set(D.bigOf)].sort();
+  const keep = $("big").value;
+  $("big").innerHTML = '<option value="">업종 전체</option>' + have.map(b => `<option>${b}</option>`).join("");
+  if (have.includes(keep)) $("big").value = keep;
+  render();
+}
+
+function render(){
+  if (!D) return;
+  const big = $("big").value, pay = +$("pay").value, mk = $("mk").checked;
+  const q = $("q").value.trim().toLowerCase();
+  rows = D.m.filter(r => {
+    if (big && D.bigOf[r[2]] !== big) return false;
+    if (pay === 3 ? r[3] !== 3 : pay && !(r[3] & pay)) return false;
+    if (mk && !r[4]) return false;
+    if (q && !(r[0] + " " + r[1] + " " + D.cats[r[2]] + " " + r[4]).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  $("info").textContent = `${D.gu} ${rows.length.toLocaleString()}곳` +
+    (rows.length > PAGE ? ` (${PAGE}곳씩 표시)` : "");
+  $("list").innerHTML = ""; shown = 0;
+  more();
+}
+
+function more(){
+  if (!rows.length) {
+    $("list").innerHTML = '<div class="card"><div class="name">조건에 맞는 가맹점이 없습니다</div>' +
+      '<div class="sub">검색어를 줄이거나 업종·결제수단을 "전체"로 바꿔 보세요.</div></div>';
+    $("more").hidden = true;
+    return;
+  }
+  const part = rows.slice(shown, shown + PAGE);
+  $("list").insertAdjacentHTML("beforeend", part.map(r => {
+    const tag = r[3] === 3 ? '<span class="tag b">상생+온누리</span>'
+      : r[3] === 1 ? '<span class="tag s">상생카드</span>' : '<span class="tag o">디지털 온누리</span>';
+    const search = encodeURIComponent("광주 " + D.gu + " " + r[0]);
+    return `<div class="card"><div class="name">${esc(r[0])}</div>
+      <div class="sub">${esc(D.cats[r[2]])}</div>
+      <div class="sub">${esc(D.gu)} ${esc(r[1])}</div>
+      <div>${tag}${r[4] ? `<span class="tag m">${esc(r[4])}</span>` : ""}</div>
+      <div class="sub"><a target="_blank" rel="noopener" href="https://map.kakao.com/link/search/${search}">카카오맵</a> ·
+      <a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${search}">네이버지도</a></div></div>`;
+  }).join(""));
+  shown += part.length;
+  $("more").hidden = shown >= rows.length;
+  $("more").textContent = `더 보기 (${(rows.length - shown).toLocaleString()}곳 남음)`;
+}
+
+$("gu").onchange = load;
+$("more").onclick = more;
+for (const id of ["big", "pay", "mk"]) $(id).onchange = render;
+let timer = 0;
+$("q").oninput = () => { clearTimeout(timer); timer = setTimeout(render, 200); };
+load();
+</script>
+</body></html>

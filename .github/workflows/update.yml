@@ -35,6 +35,9 @@ jobs:
           exit "$code"
         env:
           OPINET_KEY: ${{ secrets.OPINET_KEY }}
+      - name: 전체 가맹점 페이지 복사
+        if: steps.build.outputs.skipped != 'true'
+        run: cp -r static/. _site/
       - if: steps.build.outputs.skipped != 'true'
         uses: actions/upload-pages-artifact@v4
         with:

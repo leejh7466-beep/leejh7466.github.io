@@ -474,6 +474,9 @@ HTML = r"""<!DOCTYPE html>
 body{margin:0;font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#1c2430;background:#f5f6f8;display:flex;flex-direction:column;height:100dvh}
 header{padding:10px 14px;background:#fff;border-bottom:1px solid #e1e4e9}
 h1{font-size:17px;margin:0 0 8px}
+.nav{font-size:13px;margin-bottom:8px}
+.nav a{display:inline-block;padding:4px 10px;border:1px solid #cfd4dc;border-radius:999px;margin-right:6px;background:#fff}
+.nav a.on{background:#1769e0;border-color:#1769e0;color:#fff;font-weight:700}
 .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 select,button,input[type=search],label.chk{font:inherit;font-size:13px;padding:6px 9px;border:1px solid #cfd4dc;border-radius:8px;background:#fff;color:inherit}
 #info{font-size:12px;color:#667085;margin-top:6px}
@@ -497,6 +500,7 @@ footer{font-size:11px;color:#667085;padding:5px 12px;background:#fff}
 @media(max-width:760px){main{flex-direction:column}#map{flex:none;height:44dvh}#list{width:100%;flex:1}}
 </style></head><body>
 <header><h1>⛽ 광주 상생카드 · 디지털 온누리 주유소</h1>
+<div class="nav"><a class="on" href="./">⛽ 주유소 지도</a><a href="merchants.html">🛒 전체 가맹점</a></div>
 <div class="bar">
 <select id="pay"><option value="both">두 결제수단 모두</option><option value="s">상생카드</option><option value="o">디지털 온누리</option><option value="any" selected>둘 중 하나라도</option></select>
 <select id="fuel"><option value="gas">휘발유</option><option value="diesel">경유</option></select>
