@@ -477,6 +477,13 @@ HTML = r"""<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>광주 상생·온누리 주유소 지도</title>
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="광주주유">
+<meta name="theme-color" content="#1769e0">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 *{box-sizing:border-box}
@@ -576,7 +583,7 @@ function render(fit) {
   rows.sort($("sort").value === "dist" && here ? (a,b) => (a.lat ? km(a) : 1e9)-(b.lat ? km(b) : 1e9) : (a,b) => (a[fuel]||1e9)-(b[fuel]||1e9));
   const prices = rows.map(s => s[fuel]).filter(Boolean), low = Math.min(...prices);
   const avg = prices.length ? Math.round(prices.reduce((a,b)=>a+b,0)/prices.length) : 0;
-  $("info").textContent = `${rows.length}곳` + (avg ? ` · 평균 ${won(avg)} · 최저 ${won(low)}` : "") + ` · 생성 ${DB.generated}`;
+  $("info").textContent = `${rows.length}곳` + (avg ? ` · 평균 ${won(avg)} · 최저 ${won(low)}` : "") + ` · 오피넷 최종 연결 ${DB.generated}`;
   $("list").innerHTML = rows.length ? "" : '<div class="card">조건에 맞는 주유소가 없습니다.</div>';
   if (map) { layer.clearLayers(); marks = {}; }
   rows.forEach(s => {
