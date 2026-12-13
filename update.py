@@ -343,35 +343,86 @@ def is_gwangju(addr):
     return bool(norm_addr(addr))
 
 
-STATS = {"max": 0, "ids": 0, "empty": 0, "retried": 0, "rejected": [], "byname": 0}
+STATS = {"max": 0, "ids": 0, "empty": 0, "retried": 0, "rejected": [], "byname": 0, "cached": 0, "detail": 0}
 
 
 def fetch_stations(key):
+    """주변검색 한 번에 주유소 정보와 가격이 함께 오므로 그대로 쓴다.
+       전화번호·세차장처럼 잘 바뀌지 않는 항목만 직전 자료에서 채우고, 모르는 곳만 상세조회한다."""
     detect_key_param(key)
-    ids = set()
+    seen = {}                                   # 주유소 번호 -> 자료(광주 밖이면 None)
     lat = 35.04
-    while lat <= 35.29:                     # 약 6.6km 간격, 반경 5km 원으로 광주 전역 포함
+    while lat <= 35.29:                         # 약 6.6km 간격, 반경 5km 원으로 광주 전역 포함
         lon = 126.64
         while lon <= 127.05:
             x, y = wgs84_to_katec(lat, lon)
-            for prod in ("B027", "D047"):
+            for prod, field in (("B027", "gas"), ("D047", "diesel")):
                 rows = opinet("aroundAll", key, x=round(x, 1), y=round(y, 1),
                               radius=5000, sort=1, prodcd=prod)
                 STATS["max"] = max(STATS["max"], len(rows))
-                ids.update(o["UNI_ID"] for o in rows)
+                for o in rows:
+                    uid = o.get("UNI_ID")
+                    if not uid:
+                        continue
+                    if uid not in seen:
+                        seen[uid] = make_station(uid, o)
+                    st = seen[uid]
+                    if st and o.get("PRICE"):
+                        try:
+                            st[field] = int(float(o["PRICE"]))
+                        except (TypeError, ValueError):
+                            pass
             lon += 0.07
         lat += 0.06
-    if not ids:
-        raise ApiDown("인증은 됐지만 주유소가 한 곳도 조회되지 않았습니다.")
-    STATS["ids"] = len(ids)
-    print("주변 포함 %d곳 상세정보 조회 중..." % len(ids))
-    out = []
-    for uid in sorted(ids):
-        st = station_detail(key, uid)
-        if st:
-            out.append(st)
-    out += search_missing(key, out, ids)
+    STATS["ids"] = len(seen)
+    out = [st for st in seen.values() if st]
+    if not out:
+        raise ApiDown("인증은 됐지만 광주 주유소가 한 곳도 조회되지 않았습니다.")
+    print("광주 %d곳 조회(전체 %d곳)" % (len(out), len(seen)))
+    fill_details(key, out)
+    out += search_missing(key, out, set(seen))
     return out
+
+
+def make_station(uid, o):
+    """주변검색 한 건을 주유소 자료로 바꾼다. 광주가 아니면 None"""
+    road, jibun = o.get("NEW_ADR") or "", o.get("VAN_ADR") or ""
+    if not (is_gwangju(road) or is_gwangju(jibun)):
+        if "광주" in road + jibun:
+            STATS["rejected"].append("%s | %s | %s" % (o.get("OS_NM", ""), road, jibun))
+        return None
+    try:
+        lat, lon = katec_to_wgs84(float(o["GIS_X_COOR"]), float(o["GIS_Y_COOR"]))
+    except (TypeError, ValueError, KeyError):
+        return None
+    return {"id": uid, "name": o.get("OS_NM", ""), "road": norm_addr(road) or road,
+            "jibun": norm_addr(jibun) or jibun, "tel": "", "lat": round(lat, 6),
+            "lon": round(lon, 6), "brand": BRANDS.get(o.get("POLL_DIV_CD") or o.get("POLL_DIV_CO"), "기타"),
+            "gas": None, "diesel": None, "date": "", "wash": False, "cvs": False}
+
+
+def fill_details(key, stations, budget=40):
+    """전화번호·세차장·편의점은 직전 자료에서 가져오고, 처음 보는 곳만 상세조회한다."""
+    old = {}
+    try:
+        for st in (fetch_published() or {}).get("stations", []):
+            if st.get("id") and (st.get("tel") or st.get("wash") or st.get("cvs")):
+                old[st["id"]] = st
+    except Exception as e:
+        print("직전 자료를 읽지 못해 부가정보를 새로 조회합니다(%s)." % type(e).__name__)
+    used = 0
+    for st in stations:
+        o = old.get(st["id"])
+        if o:
+            st["tel"], st["wash"], st["cvs"] = o.get("tel", ""), o.get("wash", False), o.get("cvs", False)
+            STATS["cached"] += 1
+        elif used < budget:
+            used += 1
+            d = station_detail(key, st["id"])
+            if d:
+                st["tel"], st["wash"], st["cvs"] = d["tel"], d["wash"], d["cvs"]
+    STATS["detail"] = used
+    print("부가정보: 직전 자료 %d곳, 새로 조회 %d곳" % (STATS["cached"], used))
 
 
 def station_detail(key, uid):
@@ -596,7 +647,7 @@ function render(fit) {
         ${s.wash ? '<span class="tag c">세차</span>' : ""}${s.cvs ? '<span class="tag c">편의점</span>' : ""}</div>
       <div class="sub">영업시간: ${esc(s.hours || "미입력")}${here && s.lat ? " · " + km(s).toFixed(1) + "km" : ""}</div>
       <div class="sub">${esc(s.road || s.jibun)}</div>${s.note ? `<div class="sub">※ ${esc(s.note)}</div>` : ""}${s.lat ? "" : '<div class="sub">오피넷 가격 정보를 연결하지 못했습니다.</div>'}
-      <div class="sub">${s.tel ? `<a href="tel:${esc(s.tel)}">${esc(s.tel)}</a> · ` : ""}<a target="_blank" rel="noopener" href="https://map.kakao.com/link/search/${encodeURIComponent("광주 " + s.name)}">카카오맵</a> · <a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent("광주 " + s.gu + " " + s.name)}">네이버지도</a> · 가격기준 ${esc(s.date || "-")}</div>`;
+      <div class="sub">${s.tel ? `<a href="tel:${esc(s.tel)}">${esc(s.tel)}</a> · ` : ""}<a target="_blank" rel="noopener" href="https://map.kakao.com/link/search/${encodeURIComponent("광주 " + s.name)}">카카오맵</a> · <a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent("광주 " + s.gu + " " + s.name)}">네이버지도</a></div>`;
     const el = document.createElement("div");
     el.className = "card" + (s[fuel] === low ? " best" : "");
     el.innerHTML = html;
@@ -692,8 +743,8 @@ def diagnose(found, stations):
     """가격이 안 붙는 원인을 확인할 수 있게 _site/diag.txt 를 남긴다(오피넷 공개정보만)."""
     linked = {s["id"] for s in stations}
     lines = ["광주 조회 %d곳 / 전체 ID %d / 1회 조회 최대 %d건" % (len(found), STATS["ids"], STATS["max"]),
-             "상호 검색 추가 %d / 다시 물어 성공 %d / 끝내 상세정보 없음 %d"
-             % (STATS["byname"], STATS["retried"], STATS["empty"]),
+             "상호 검색 추가 %d / 부가정보 재사용 %d · 새 조회 %d / 상세정보 없음 %d / 오피넷 호출 %d회"
+             % (STATS["byname"], STATS["cached"], STATS["detail"], STATS["empty"], CALLS["n"]),
              "", "[광주로 인식 못 한 주소]"] + STATS["rejected"] + ["", "[가격 미연결 가맹 주유소]"]
     lines += ["%s | %s" % (s["name"], s["road"]) for s in stations if not s["lat"]]
     lines += ["", "[가맹 목록에 연결되지 않은 오피넷 주유소]"]
@@ -743,9 +794,8 @@ def write_site(data):
         f.write(HTML.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")))
 
 
-def rebuild_from_published():
-    """오피넷이 안 될 때, 직전에 올라간 가격을 그대로 다시 써서 페이지만 새로 만든다.
-       화면 디자인이나 가맹점 목록 수정이 오피넷 사정에 막히지 않게 한다."""
+def fetch_published():
+    """직전에 사이트에 올라간 주유소 자료를 가져온다."""
     url = os.environ.get("SITE_URL", "https://leejh7466-beep.github.io/leejh7466.github.io").rstrip("/")
 
     def grab(path):
@@ -753,15 +803,21 @@ def rebuild_from_published():
             return r.read().decode("utf-8")
 
     try:
-        data = json.loads(grab("/stations.json"))
+        return json.loads(grab("/stations.json"))
     except Exception:
         # stations.json 을 올리기 전에 배포된 사이트라면, 페이지 안에 박힌 자료를 꺼내 쓴다
         page = grab("/index.html")
         m = re.search(r"const DB = (\{.*?\});", page, re.S)
         if not m:
             raise ValueError("직전 페이지에서 자료를 찾지 못했습니다")
-        data = json.loads(m.group(1).replace("<\\/", "</"))
-    if not data.get("stations"):
+        return json.loads(m.group(1).replace("<\\/", "</"))
+
+
+def rebuild_from_published():
+    """오피넷이 안 될 때, 직전에 올라간 가격을 그대로 다시 써서 페이지만 새로 만든다.
+       화면 디자인이나 가맹점 목록 수정이 오피넷 사정에 막히지 않게 한다."""
+    data = fetch_published()
+    if not data or not data.get("stations"):
         raise ValueError("직전 자료가 비어 있습니다")
     write_site(data)
     with open("_site/stations.json", "w", encoding="utf-8") as f:

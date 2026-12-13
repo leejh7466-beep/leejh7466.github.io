@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "17 22 * * *"   # 한국시간 07:17, 하루 1회
+    - cron: "17 22,3,9 * * *"   # 한국시간 07:17 · 12:17 · 18:17, 하루 3회
 
 permissions:
   contents: read
