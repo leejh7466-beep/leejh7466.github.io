@@ -730,8 +730,20 @@ def rebuild_from_published():
     """오피넷이 안 될 때, 직전에 올라간 가격을 그대로 다시 써서 페이지만 새로 만든다.
        화면 디자인이나 가맹점 목록 수정이 오피넷 사정에 막히지 않게 한다."""
     url = os.environ.get("SITE_URL", "https://leejh7466-beep.github.io/leejh7466.github.io").rstrip("/")
-    with urllib.request.urlopen(url + "/stations.json", timeout=30) as r:
-        data = json.loads(r.read().decode("utf-8"))
+
+    def grab(path):
+        with urllib.request.urlopen(url + path, timeout=30) as r:
+            return r.read().decode("utf-8")
+
+    try:
+        data = json.loads(grab("/stations.json"))
+    except Exception:
+        # stations.json 을 올리기 전에 배포된 사이트라면, 페이지 안에 박힌 자료를 꺼내 쓴다
+        page = grab("/index.html")
+        m = re.search(r"const DB = (\{.*?\});", page, re.S)
+        if not m:
+            raise ValueError("직전 페이지에서 자료를 찾지 못했습니다")
+        data = json.loads(m.group(1).replace("<\\/", "</"))
     if not data.get("stations"):
         raise ValueError("직전 자료가 비어 있습니다")
     write_site(data)
