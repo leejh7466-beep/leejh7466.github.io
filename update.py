@@ -343,7 +343,7 @@ def is_gwangju(addr):
     return bool(norm_addr(addr))
 
 
-STATS = {"max": 0, "ids": 0, "empty": 0, "rejected": [], "byname": 0}
+STATS = {"max": 0, "ids": 0, "empty": 0, "retried": 0, "rejected": [], "byname": 0}
 
 
 def fetch_stations(key):
@@ -375,8 +375,17 @@ def fetch_stations(key):
 
 
 def station_detail(key, uid):
-    res = opinet("detailById", key, id=uid)
-    time.sleep(0.05)
+    # 오피넷은 빠르게 연달아 부르면 오류 없이 빈 응답을 준다. 간격을 두고 다시 묻는다
+    res = None
+    for wait in (0.15, 1.5, 5, 0):
+        res = opinet("detailById", key, id=uid)
+        time.sleep(0.15)
+        if res:
+            if wait != 0.15:
+                STATS["retried"] += 1
+            break
+        if wait:
+            time.sleep(wait)
     if not res:
         STATS["empty"] += 1
         return None
@@ -676,7 +685,8 @@ def diagnose(found, stations):
     """가격이 안 붙는 원인을 확인할 수 있게 _site/diag.txt 를 남긴다(오피넷 공개정보만)."""
     linked = {s["id"] for s in stations}
     lines = ["광주 조회 %d곳 / 전체 ID %d / 1회 조회 최대 %d건" % (len(found), STATS["ids"], STATS["max"]),
-             "상호 검색 추가 %d / 상세정보 없음 %d" % (STATS["byname"], STATS["empty"]),
+             "상호 검색 추가 %d / 다시 물어 성공 %d / 끝내 상세정보 없음 %d"
+             % (STATS["byname"], STATS["retried"], STATS["empty"]),
              "", "[광주로 인식 못 한 주소]"] + STATS["rejected"] + ["", "[가격 미연결 가맹 주유소]"]
     lines += ["%s | %s" % (s["name"], s["road"]) for s in stations if not s["lat"]]
     lines += ["", "[가맹 목록에 연결되지 않은 오피넷 주유소]"]
