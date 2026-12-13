@@ -713,20 +713,46 @@ def main():
     now = dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
     data = {"demo": False, "generated": now.strftime("%Y-%m-%d %H:%M"),
             "stamp": int(now.timestamp() * 1000), "stations": stations}
+    write_site(data)
+    with open("_site/stations.json", "w", encoding="utf-8") as f:   # 다음번 오피넷 장애 때 되살려 쓴다
+        json.dump(data, f, ensure_ascii=False)
+    with open("_site/diag.txt", "w", encoding="utf-8") as f:
+        f.write(diagnose(found, stations))
+
+
+def write_site(data):
     os.makedirs("_site", exist_ok=True)
     with open("_site/index.html", "w", encoding="utf-8") as f:
         f.write(HTML.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")))
+
+
+def rebuild_from_published():
+    """오피넷이 안 될 때, 직전에 올라간 가격을 그대로 다시 써서 페이지만 새로 만든다.
+       화면 디자인이나 가맹점 목록 수정이 오피넷 사정에 막히지 않게 한다."""
+    url = os.environ.get("SITE_URL", "https://leejh7466-beep.github.io/leejh7466.github.io").rstrip("/")
+    with urllib.request.urlopen(url + "/stations.json", timeout=30) as r:
+        data = json.loads(r.read().decode("utf-8"))
+    if not data.get("stations"):
+        raise ValueError("직전 자료가 비어 있습니다")
+    write_site(data)
+    with open("_site/stations.json", "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
     with open("_site/diag.txt", "w", encoding="utf-8") as f:
-        f.write(diagnose(found, stations))
+        f.write("오피넷을 쓸 수 없어 %s 기준 가격을 그대로 다시 올렸습니다.\n" % data.get("generated", "?"))
+    print("직전 가격(%s 기준)으로 페이지를 다시 만들었습니다." % data.get("generated", "?"))
 
 
 if __name__ == "__main__":
     try:
         main()
     except ApiDown as e:
-        # 오피넷 쪽 사정이므로 실패로 처리하지 않는다. 사이트는 직전 내용이 그대로 유지된다
-        print("::notice title=주유소 지도 갱신 건너뜀::%s" % str(e).replace("\n", " "))
-        sys.exit(75)
+        # 오피넷 쪽 사정이므로 실패로 처리하지 않는다
+        print("::notice title=오피넷 사용 불가::%s" % str(e).replace("\n", " "))
+        try:
+            rebuild_from_published()          # 가격은 직전 것을 쓰고, 나머지 수정은 반영한다
+        except Exception as e2:
+            print("::notice title=갱신 건너뜀::직전 가격도 가져오지 못했습니다(%s). 사이트는 그대로 둡니다." % type(e2).__name__)
+            sys.exit(75)
     except SystemExit as e:
         if isinstance(e.code, str):          # Actions 실행 화면 '주석'에 사유가 보이도록 한다
             print("::error title=주유소 지도 갱신 실패::%s" % e.code.replace("\n", " "))
