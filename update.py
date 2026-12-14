@@ -545,6 +545,9 @@ h1{font-size:17px;margin:0 0 8px}
 .nav{font-size:13px;margin-bottom:8px}
 .nav a{display:inline-block;padding:4px 10px;border:1px solid #cfd4dc;border-radius:999px;margin-right:6px;background:#fff}
 .nav a.on{background:#1769e0;border-color:#1769e0;color:#fff;font-weight:700}
+.scope{display:flex;gap:6px;margin-top:8px}
+.scope button{flex:1;font-size:13px;font-weight:600;padding:8px 6px;border:1px solid #cfd4dc;border-radius:8px;background:#fff;color:#667085}
+.scope button.on{background:#1769e0;border-color:#1769e0;color:#fff}
 .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 select,button,input[type=search],label.chk{font:inherit;font-size:13px;padding:6px 9px;border:1px solid #cfd4dc;border-radius:8px;background:#fff;color:inherit}
 #info{font-size:12px;color:#667085;margin-top:6px}
@@ -593,7 +596,9 @@ footer{font-size:11px;color:#667085;padding:5px 12px;background:#fff}
 <label class="chk"><input type="checkbox" id="open"> 지금 영업중</label>
 <button id="me">📍 내 위치</button>
 <input id="q" type="search" placeholder="상호·도로명 검색">
-</div><div id="info"></div><div class="sub">지도 테두리: <b style="color:#1769e0">파랑 상생</b> · <b style="color:#c2561a">주황 온누리</b> · <b style="color:#6b3fd6">보라 둘 다</b> · 영업시간은 참고용</div></header>
+</div>
+<div class="scope"><button id="scAll" class="on">전체 목록</button><button id="scMap">지도에 보이는 곳</button></div>
+<div id="info"></div><div class="sub">지도 테두리: <b style="color:#1769e0">파랑 상생</b> · <b style="color:#c2561a">주황 온누리</b> · <b style="color:#6b3fd6">보라 둘 다</b> · 영업시간은 참고용</div></header>
 <div id="demo" hidden>미리보기용 가상 데이터입니다. 상호·가격·위치·가맹 여부 모두 실제가 아닙니다.</div>
 <div id="stale" hidden>가격 갱신이 하루 넘게 멈췄습니다. GitHub의 Actions 탭을 확인하세요.</div>
 <main><div id="map"></div><div id="list"></div></main>
@@ -627,9 +632,23 @@ function isOpen(h) {
 const km = s => { const r = Math.PI/180, x = (s.lon-here[1])*r*Math.cos((s.lat+here[0])*r/2), y = (s.lat-here[0])*r; return Math.hypot(x,y)*6371; };
 const won = v => v ? v.toLocaleString() + "원" : "-";
 
+let scope = "all";                                  // all = 전체 목록, map = 지도에 보이는 곳만
+function inView(s) {
+  if (scope !== "map") return true;
+  if (!map || !s.lat) return false;                 // 위치를 모르는 곳은 지도 범위로 가릴 수 없다
+  return map.getBounds().contains([s.lat, s.lon]);
+}
+
+function setScope(v) {
+  scope = v;
+  $("scAll").classList.toggle("on", v === "all");
+  $("scMap").classList.toggle("on", v === "map");
+  render(false);
+}
+
 function render(fit) {
   const pay = $("pay").value, fuel = $("fuel").value, gu = $("gu").value;
-  const rows = DB.stations.filter(s =>
+  const rows = DB.stations.filter(s => inView(s) &&
     (pay === "both" ? s.s && s.o : pay === "s" ? s.s : pay === "o" ? s.o : true) &&
     (!gu || guOf(s) === gu) && (!$("q").value.trim() || (s.name + " " + s.road).toLowerCase().includes($("q").value.trim().toLowerCase())) && (!$("open").checked || isOpen(s.hours) === true));
   rows.sort($("sort").value === "dist" && here ? (a,b) => (a.lat ? km(a) : 1e9)-(b.lat ? km(b) : 1e9) : (a,b) => (a[fuel]||1e9)-(b[fuel]||1e9));
@@ -671,6 +690,9 @@ function render(fit) {
   render(id === "pay" || id === "gu");
 });
 $("q").oninput = () => render(false);
+$("scAll").onclick = () => setScope("all");
+$("scMap").onclick = () => setScope("map");
+if (map) map.on("moveend", () => { if (scope === "map") render(false); });
 $("me").onclick = () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => {
   here = [p.coords.latitude, p.coords.longitude]; $("sort").value = "dist"; render(false);
   if (map) { L.circleMarker(here, {radius:8, color:"#d92d20"}).addTo(map); map.setView(here, 14); }
