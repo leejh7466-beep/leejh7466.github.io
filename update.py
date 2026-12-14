@@ -323,7 +323,7 @@ def opinet(path, key, **params):
                 text = raw.decode("utf-8")
             except UnicodeDecodeError:
                 text = raw.decode("cp949", "replace")
-            snippet = text[:160].replace(key, "***").replace("\n", " ")
+            snippet = ("길이%d " % len(text)) + " ".join(text.split())[:240].replace(key, "***")
             LAST[path] = snippet
             return json.loads(text)["RESULT"]["OIL"]
         except Exception as e:
@@ -367,6 +367,9 @@ def fetch_stations(key):
                     raise ApiDown("주변검색(aroundAll)이 계속 빈 목록입니다(12칸 연속). 마지막 응답: %s"
                                   % LAST.get("aroundAll", "없음"))
                 STATS["max"] = max(STATS["max"], len(rows))
+                STATS["rows"] = STATS.get("rows", 0) + len(rows)
+                if rows and "first" not in STATS:
+                    STATS["first"] = " ".join(json.dumps(rows[0], ensure_ascii=False).split())[:300]
                 for o in rows:
                     uid = o.get("UNI_ID")
                     if not uid:
@@ -384,7 +387,8 @@ def fetch_stations(key):
     STATS["ids"] = len(seen)
     out = [st for st in seen.values() if st]
     if not out:
-        raise ApiDown("인증은 됐지만 광주 주유소가 한 곳도 조회되지 않았습니다. 마지막 응답: %s" % LAST.get("aroundAll", "없음"))
+        raise ApiDown("인증은 됐지만 광주 주유소가 한 곳도 조회되지 않았습니다. 마지막 응답: %s / 받은 행 %d건 / 첫 행: %s"
+                      % (LAST.get("aroundAll", "없음"), STATS.get("rows", 0), STATS.get("first", "없음")))
     print("광주 %d곳 조회(전체 %d곳)" % (len(out), len(seen)))
     fill_details(key, out)
     out += search_missing(key, out, set(seen))
