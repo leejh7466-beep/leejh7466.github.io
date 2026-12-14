@@ -345,54 +345,109 @@ def is_gwangju(addr):
     return bool(norm_addr(addr))
 
 
-STATS = {"max": 0, "ids": 0, "empty": 0, "retried": 0, "rejected": [], "byname": 0, "cached": 0, "detail": 0}
+STATS = {"classified": 0, "max": 0, "ids": 0, "empty": 0, "retried": 0, "rejected": [], "byname": 0, "cached": 0, "detail": 0}
 
 
 def fetch_stations(key):
-    """주변검색 한 번에 주유소 정보와 가격이 함께 오므로 그대로 쓴다.
-       전화번호·세차장처럼 잘 바뀌지 않는 항목만 직전 자료에서 채우고, 모르는 곳만 상세조회한다."""
+    """주변검색(aroundAll)에는 주소가 없고 번호·상호·좌표·가격만 온다.
+       광주 여부는 직전 자료(이미 광주로 확인된 곳)와 좌표로 먼저 거르고, 처음 보는 곳만 상세조회로 주소를 확인한다."""
     detect_key_param(key)
-    seen = {}                                   # 주유소 번호 -> 자료(광주 밖이면 None)
+    load_prev()
+    rows = {}                                   # 주유소 번호 -> {"o": 주변검색 한 건, "gas": 가격, "diesel": 가격}
     lat = 35.04
     while lat <= 35.29:                         # 약 6.6km 간격, 반경 5km 원으로 광주 전역 포함
         lon = 126.64
         while lon <= 127.05:
             x, y = wgs84_to_katec(lat, lon)
             for prod, field in (("B027", "gas"), ("D047", "diesel")):
-                rows = opinet("aroundAll", key, x=round(x, 1), y=round(y, 1),
-                              radius=5000, sort=1, prodcd=prod)
-                if not rows:
+                got = opinet("aroundAll", key, x=round(x, 1), y=round(y, 1),
+                             radius=5000, sort=1, prodcd=prod)
+                if not got:
                     STATS["emptycells"] = STATS.get("emptycells", 0) + 1
-                if STATS.get("emptycells", 0) >= 12 and not seen:
+                if STATS.get("emptycells", 0) >= 12 and not rows:
                     raise ApiDown("주변검색(aroundAll)이 계속 빈 목록입니다(12칸 연속). 마지막 응답: %s"
                                   % LAST.get("aroundAll", "없음"))
-                STATS["max"] = max(STATS["max"], len(rows))
-                STATS["rows"] = STATS.get("rows", 0) + len(rows)
-                if rows and "first" not in STATS:
-                    STATS["first"] = " ".join(json.dumps(rows[0], ensure_ascii=False).split())[:300]
-                for o in rows:
+                STATS["max"] = max(STATS["max"], len(got))
+                STATS["rows"] = STATS.get("rows", 0) + len(got)
+                if got and "first" not in STATS:
+                    STATS["first"] = " ".join(json.dumps(got[0], ensure_ascii=False).split())[:300]
+                for o in got:
                     uid = o.get("UNI_ID")
                     if not uid:
                         continue
-                    if uid not in seen:
-                        seen[uid] = make_station(uid, o)
-                    st = seen[uid]
-                    if st and o.get("PRICE"):
+                    r = rows.setdefault(uid, {"o": o})
+                    if o.get("PRICE"):
                         try:
-                            st[field] = int(float(o["PRICE"]))
+                            r[field] = int(float(o["PRICE"]))
                         except (TypeError, ValueError):
                             pass
             lon += 0.07
         lat += 0.06
-    STATS["ids"] = len(seen)
-    out = [st for st in seen.values() if st]
+    STATS["ids"] = len(rows)
+    budget = 450 if not PREV else 150
+    out = []
+    for uid, r in rows.items():
+        st = classify(key, uid, r["o"], budget)
+        if st:
+            for f in ("gas", "diesel"):
+                if r.get(f):
+                    st[f] = r[f]
+            out.append(st)
+        if STATS["classified"] >= budget and uid not in PREV and uid not in OUTSIDE:
+            STATS["deferred"] = STATS.get("deferred", 0) + 1
     if not out:
         raise ApiDown("인증은 됐지만 광주 주유소가 한 곳도 조회되지 않았습니다. 마지막 응답: %s / 받은 행 %d건 / 첫 행: %s"
                       % (LAST.get("aroundAll", "없음"), STATS.get("rows", 0), STATS.get("first", "없음")))
-    print("광주 %d곳 조회(전체 %d곳)" % (len(out), len(seen)))
+    print("광주 %d곳 조회(전체 %d곳, 주소 새로 확인 %d곳, 다음으로 미룸 %d곳)"
+          % (len(out), len(rows), STATS["classified"], STATS.get("deferred", 0)))
     fill_details(key, out)
-    out += search_missing(key, out, set(seen))
+    out += search_missing(key, out, set(rows))
     return out
+
+
+OUTSIDE = set()                             # 광주가 아니라고 확인된 주유소 번호(다음 수집 때 다시 묻지 않음)
+BBOX = (34.95, 35.32, 126.60, 127.08)       # 광주 둘레를 넉넉히 감싼 위도·경도 범위
+
+
+def load_prev():
+    """직전에 사이트에 올라간 자료를 읽어 광주로 확인된 곳·광주 밖으로 확인된 곳을 기억한다."""
+    if PREV or OUTSIDE:
+        return
+    try:
+        pub = fetch_published() or {}
+        for st in pub.get("stations", []):
+            if st.get("id"):
+                PREV[st["id"]] = st
+        OUTSIDE.update(pub.get("outside", []))
+    except Exception as e:
+        print("직전 자료를 읽지 못했습니다(%s). 주소를 새로 확인합니다." % type(e).__name__)
+
+
+def classify(key, uid, o, budget):
+    """주변검색 한 건이 광주 주유소인지 가려 자료로 만든다. 광주가 아니거나 아직 모르면 None"""
+    try:
+        lat, lon = katec_to_wgs84(float(o["GIS_X_COOR"]), float(o["GIS_Y_COOR"]))
+    except (TypeError, ValueError, KeyError):
+        return None
+    k = PREV.get(uid)
+    if k:                                   # 이미 광주로 확인된 곳: 주소·부가정보를 그대로 쓴다
+        return {"id": uid, "name": o.get("OS_NM") or k.get("name", ""), "road": k.get("road", ""),
+                "jibun": k.get("jibun", ""), "tel": k.get("tel", ""), "lat": round(lat, 6),
+                "lon": round(lon, 6), "brand": BRANDS.get(o.get("POLL_DIV_CD") or o.get("POLL_DIV_CO"), "기타"),
+                "gas": None, "diesel": None, "date": "", "wash": k.get("wash", False),
+                "cvs": k.get("cvs", False), "known": True}
+    if uid in OUTSIDE:
+        return None
+    if not (BBOX[0] <= lat <= BBOX[1] and BBOX[2] <= lon <= BBOX[3]):
+        OUTSIDE.add(uid)
+        return None
+    if STATS["classified"] >= budget:
+        return None                         # 이번엔 호출 수를 아끼고 다음 수집 때 확인한다
+    STATS["classified"] += 1
+    st = station_detail(key, uid)           # 광주 밖이면 OUTSIDE 에 기록하고 None
+    if st:
+        st["known"] = True                  # 부가정보도 방금 상세조회로 받았다
+    return st
 
 
 def make_station(uid, o):
@@ -416,21 +471,10 @@ PREV = {}                                   # 직전 수집 결과(가격 변동
 
 
 def fill_details(key, stations, budget=40):
-    """전화번호·세차장·편의점은 직전 자료에서 가져오고, 처음 보는 곳만 상세조회한다."""
-    old = {}
-    try:
-        for st in (fetch_published() or {}).get("stations", []):
-            if st.get("id"):
-                PREV[st["id"]] = st
-                if st.get("tel") or st.get("wash") or st.get("cvs"):
-                    old[st["id"]] = st
-    except Exception as e:
-        print("직전 자료를 읽지 못해 부가정보를 새로 조회합니다(%s)." % type(e).__name__)
+    """classify 에서 부가정보(전화·세차장·편의점)를 못 받은 곳만 상세조회한다."""
     used = 0
     for st in stations:
-        o = old.get(st["id"])
-        if o:
-            st["tel"], st["wash"], st["cvs"] = o.get("tel", ""), o.get("wash", False), o.get("cvs", False)
+        if st.pop("known", False):
             STATS["cached"] += 1
         elif used < budget:
             used += 1
@@ -438,7 +482,7 @@ def fill_details(key, stations, budget=40):
             if d:
                 st["tel"], st["wash"], st["cvs"] = d["tel"], d["wash"], d["cvs"]
     STATS["detail"] = used
-    print("부가정보: 직전 자료 %d곳, 새로 조회 %d곳" % (STATS["cached"], used))
+    print("부가정보: 이미 아는 곳 %d곳, 새로 조회 %d곳" % (STATS["cached"], used))
 
 
 def station_detail(key, uid):
@@ -461,6 +505,8 @@ def station_detail(key, uid):
     if not (is_gwangju(road) or is_gwangju(jibun)):
         if "광주" in road + jibun:
             STATS["rejected"].append("%s | %s | %s" % (d.get("OS_NM", ""), road, jibun))
+        elif road or jibun:
+            OUTSIDE.add(uid)                # 주소가 확인된 광주 밖 주유소: 다음부터 묻지 않는다
         return None
     price, stamp = {}, ""
     for p in d.get("OIL_PRICE") or []:
@@ -858,7 +904,7 @@ def main():
                     st["p" + f] = p[f]
     now = dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
     data = {"demo": False, "generated": now.strftime("%Y-%m-%d %H:%M"),
-            "stamp": int(now.timestamp() * 1000), "stations": stations}
+            "stamp": int(now.timestamp() * 1000), "stations": stations, "outside": sorted(OUTSIDE)}
     write_site(data)
     with open("_site/stations.json", "w", encoding="utf-8") as f:   # 다음번 오피넷 장애 때 되살려 쓴다
         json.dump(data, f, ensure_ascii=False)
