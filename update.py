@@ -401,13 +401,18 @@ def make_station(uid, o):
             "gas": None, "diesel": None, "date": "", "wash": False, "cvs": False}
 
 
+PREV = {}                                   # 직전 수집 결과(가격 변동 비교용)
+
+
 def fill_details(key, stations, budget=40):
     """전화번호·세차장·편의점은 직전 자료에서 가져오고, 처음 보는 곳만 상세조회한다."""
     old = {}
     try:
         for st in (fetch_published() or {}).get("stations", []):
-            if st.get("id") and (st.get("tel") or st.get("wash") or st.get("cvs")):
-                old[st["id"]] = st
+            if st.get("id"):
+                PREV[st["id"]] = st
+                if st.get("tel") or st.get("wash") or st.get("cvs"):
+                    old[st["id"]] = st
     except Exception as e:
         print("직전 자료를 읽지 못해 부가정보를 새로 조회합니다(%s)." % type(e).__name__)
     used = 0
@@ -557,12 +562,18 @@ main{flex:1;display:flex;min-height:0}
 #list{width:370px;overflow:auto;padding:8px;background:#f5f6f8}
 .card{background:#fff;border:1px solid #e1e4e9;border-radius:10px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
 .card.best{border:2px solid #1769e0}
+.card{position:relative}
+.fav{position:absolute;top:6px;right:6px;border:0;background:none;font-size:22px;line-height:1;padding:4px 6px;cursor:pointer;color:#c9ced6}
+.fav.on{color:#f5a524}
+.name{padding-right:34px}
 .card:active{background:#f0f5ff}
 .card{-webkit-tap-highlight-color:rgba(23,105,224,.12)}
 .name{font-weight:700;font-size:14px}
 .sub{font-size:12px;color:#667085;margin-top:3px}
 .price{display:flex;gap:14px;margin:6px 0 2px;font-size:13px}
 .price b{font-size:17px}
+.up{color:#b42318;font-size:12px;font-weight:700;margin-left:3px}
+.dn{color:#186a2b;font-size:12px;font-weight:700;margin-left:3px}
 .tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:5px;margin-right:4px;margin-top:4px}
 .s{background:#e3f0ff;color:#0b4fb3}.o{background:#ffe9dc;color:#a3400c}.w{background:#fff3cd;color:#7a5b00}.g{background:#e2f5e6;color:#186a2b}.c{background:#eceef1;color:#555}
 .pin{background:#fff;border:2px solid #1769e0;border-radius:8px;font-size:12px;font-weight:700;text-align:center;white-space:nowrap;padding:1px 4px;box-shadow:0 1px 4px #0004}
@@ -594,6 +605,7 @@ footer{font-size:11px;color:#667085;padding:5px 12px;background:#fff}
 <select id="gu"><option value="">전체 자치구</option></select>
 <select id="sort"><option value="price">가격순</option><option value="dist">거리순</option></select>
 <label class="chk"><input type="checkbox" id="open"> 지금 영업중</label>
+<label class="chk"><input type="checkbox" id="favonly"> ★ 즐겨찾기만</label>
 <button id="me">📍 내 위치</button>
 <input id="q" type="search" placeholder="상호·도로명 검색">
 </div>
@@ -632,6 +644,21 @@ function isOpen(h) {
 const km = s => { const r = Math.PI/180, x = (s.lon-here[1])*r*Math.cos((s.lat+here[0])*r/2), y = (s.lat-here[0])*r; return Math.hypot(x,y)*6371; };
 const won = v => v ? v.toLocaleString() + "원" : "-";
 
+function fid(s) { return s.id || (s.gu + "|" + s.name); }
+function loadFav() {
+  try { return new Set(JSON.parse(localStorage.getItem("fav") || "[]")); } catch (e) { return new Set(); }
+}
+function saveFav() {
+  try { localStorage.setItem("fav", JSON.stringify([...fav])); } catch (e) {}
+}
+let fav = loadFav();
+
+function chg(now, before) {                         // 직전 수집가와의 차이
+  if (!now || !before || now === before) return "";
+  const d = now - before;
+  return `<span class="${d > 0 ? "up" : "dn"}">${d > 0 ? "▲" : "▼"}${Math.abs(d)}</span>`;
+}
+
 let scope = "all";                                  // all = 전체 목록, map = 지도에 보이는 곳만
 function inView(s) {
   if (scope !== "map") return true;
@@ -650,8 +677,9 @@ function render(fit) {
   const pay = $("pay").value, fuel = $("fuel").value, gu = $("gu").value;
   const rows = DB.stations.filter(s => inView(s) &&
     (pay === "both" ? s.s && s.o : pay === "s" ? s.s : pay === "o" ? s.o : true) &&
-    (!gu || guOf(s) === gu) && (!$("q").value.trim() || (s.name + " " + s.road).toLowerCase().includes($("q").value.trim().toLowerCase())) && (!$("open").checked || isOpen(s.hours) === true));
+    (!$("favonly").checked || fav.has(fid(s))) && (!gu || guOf(s) === gu) && (!$("q").value.trim() || (s.name + " " + s.road).toLowerCase().includes($("q").value.trim().toLowerCase())) && (!$("open").checked || isOpen(s.hours) === true));
   rows.sort($("sort").value === "dist" && here ? (a,b) => (a.lat ? km(a) : 1e9)-(b.lat ? km(b) : 1e9) : (a,b) => (a[fuel]||1e9)-(b[fuel]||1e9));
+  rows.sort((a, b) => (fav.has(fid(b)) ? 1 : 0) - (fav.has(fid(a)) ? 1 : 0));   // 즐겨찾기를 맨 위로
   const prices = rows.map(s => s[fuel]).filter(Boolean), low = Math.min(...prices);
   const avg = prices.length ? Math.round(prices.reduce((a,b)=>a+b,0)/prices.length) : 0;
   $("info").textContent = `${rows.length}곳` + (avg ? ` · 평균 ${won(avg)} · 최저 ${won(low)}` : "") + ` · 오피넷 최종 연결 ${DB.generated}`;
@@ -661,12 +689,13 @@ function render(fit) {
     const op = isOpen(s.hours);
     const tag = (v, cls, label) => v ? `<span class="tag ${v === "check" ? "w" : cls}">${label}${v === "check" ? " (확인 필요)" : ""}</span>` : "";
     const html = `<div class="name">${esc(s.name)} <span class="sub">${esc(s.brand)}</span></div>
-      <div class="price"><span>휘발유 <b>${won(s.gas)}</b></span><span>경유 <b>${won(s.diesel)}</b></span></div>
+      <div class="price"><span>휘발유 <b>${won(s.gas)}</b>${chg(s.gas, s.pgas)}</span><span>경유 <b>${won(s.diesel)}</b>${chg(s.diesel, s.pdiesel)}</span></div>
       <div>${tag(s.s,"s","상생카드")}${tag(s.o,"o","디지털 온누리")}
         <span class="tag ${op === true ? "g" : "c"}">${op === true ? "영업중" : op === false ? "영업종료" : "시간 미확인"}</span>
         ${s.wash ? '<span class="tag c">세차</span>' : ""}${s.cvs ? '<span class="tag c">편의점</span>' : ""}</div>
       <div class="sub">영업시간: ${esc(s.hours || "미입력")}${here && s.lat ? " · " + km(s).toFixed(1) + "km" : ""}</div>
       <div class="sub">${esc(s.road || s.jibun)}</div>${s.note ? `<div class="sub">※ ${esc(s.note)}</div>` : ""}${s.lat ? "" : '<div class="sub">오피넷 가격 정보를 연결하지 못했습니다.</div>'}
+      <button class="fav${fav.has(fid(s)) ? " on" : ""}" data-id="${esc(fid(s))}" title="즐겨찾기">${fav.has(fid(s)) ? "★" : "☆"}</button>
       <div class="sub">${s.tel ? `<a href="tel:${esc(s.tel)}">${esc(s.tel)}</a> · ` : ""}<a target="_blank" rel="noopener" href="https://map.kakao.com/link/search/${encodeURIComponent("광주 " + s.name)}">카카오맵</a> · <a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent("광주 " + s.gu + " " + s.name)}">네이버지도</a></div>`;
     const el = document.createElement("div");
     el.className = "card" + (s[fuel] === low ? " best" : "");
@@ -685,11 +714,20 @@ function render(fit) {
   const pts = rows.filter(s => s.lat).map(s => [s.lat,s.lon]);
   if (map && fit && pts.length) map.fitBounds(pts, {padding:[30,30], maxZoom:14});
 }
-["pay","fuel","gu","sort","open"].forEach(id => $(id).onchange = () => {
+["pay","fuel","gu","sort","open","favonly"].forEach(id => $(id).onchange = () => {
   if (id === "sort" && $("sort").value === "dist" && !here) return $("me").click();
   render(id === "pay" || id === "gu");
 });
 $("q").oninput = () => render(false);
+$("list").addEventListener("click", e => {
+  const b = e.target.closest(".fav");
+  if (!b) return;
+  e.stopPropagation();
+  const id = b.dataset.id;
+  fav.has(id) ? fav.delete(id) : fav.add(id);
+  saveFav();
+  render(false);
+});
 $("scAll").onclick = () => setScope("all");
 $("scMap").onclick = () => setScope("map");
 if (map) map.on("moveend", () => { if (scope === "map") render(false); });
@@ -801,6 +839,12 @@ def main():
     print("광주 주유소 %d곳 조회 / 가맹 %d곳 중 가격 연결 %d곳" % (len(found), len(stations), priced))
     if not priced:
         raise ApiDown("가격이 연결된 곳이 없어 사이트를 갱신하지 않습니다.")
+    for st in stations:                     # 직전 수집가와 견줘 오르내림을 표시한다
+        p = PREV.get(st.get("id"))
+        if p:
+            for f in ("gas", "diesel"):
+                if p.get(f) and st.get(f) and p[f] != st[f]:
+                    st["p" + f] = p[f]
     now = dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
     data = {"demo": False, "generated": now.strftime("%Y-%m-%d %H:%M"),
             "stamp": int(now.timestamp() * 1000), "stations": stations}
