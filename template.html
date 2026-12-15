@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>광주 상생·온누리 주유소 지도</title>
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="광주주유">
+<meta name="theme-color" content="#f9f7f7">
+<meta name="color-scheme" content="light only">
+<script>if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));</script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--navy:#1b2b4b;--ink:#1c2430;--sub:#6b7487;--line:#e8eaf0;--bg:#f9f7f7;--yellow:#f6c94e;--blue:#3d67b1;--orange:#c2561a;
+  --tabh:64px;--safeb:env(safe-area-inset-bottom,0px);--safet:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg)}
+body{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Malgun Gothic",sans-serif;color:var(--ink);letter-spacing:-.01em}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:inherit;text-decoration:none}
+#map{position:fixed;inset:0;background:#e9e9ea}
+.leaflet-tile-pane{filter:grayscale(1) brightness(1.04) contrast(.92)}
+.leaflet-control-attribution{display:none}
+
+/* 위쪽 떠 있는 검색·칩 */
+.top{position:fixed;z-index:500;left:0;right:0;top:0;padding:calc(10px + var(--safet)) 12px 0;pointer-events:none}
+.row1{display:flex;gap:8px;pointer-events:auto}
+.brand{display:flex;align-items:center;gap:10px;height:50px;padding:0 14px;border:0;border-radius:16px;background:#fff;box-shadow:0 2px 10px #0000001a}
+.brand svg{display:block}
+.search{flex:1;display:flex;align-items:center;gap:8px;height:50px;padding:0 14px;border-radius:16px;background:#fff;box-shadow:0 2px 10px #0000001a}
+.search input{flex:1;min-width:0;border:0;outline:0;font:inherit;font-size:16px;background:none;color:var(--ink)}
+.search input::placeholder{color:#8b93a3}
+.search .x{border:0;background:#eef0f4;border-radius:50%;width:22px;height:22px;font-size:13px;line-height:22px;padding:0;color:#667}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:10px 0 6px;pointer-events:auto;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;height:40px;padding:0 16px;border:0;border-radius:999px;background:#fff;box-shadow:0 2px 8px #00000017;font-size:15px;font-weight:700;color:var(--navy);white-space:nowrap}
+.chip.on{background:var(--navy);color:#fff}
+.chip .cnt{display:inline-block;min-width:18px;height:18px;border-radius:9px;background:var(--yellow);color:var(--navy);font-size:11px;line-height:18px;margin-left:4px}
+.notice{pointer-events:auto;display:inline-block;margin-top:2px;padding:6px 12px;border-radius:10px;font-size:13px;font-weight:600}
+.notice.stale{background:#fde2e1;color:#912018}.notice.demo{background:#fff3cd;color:#7a5b00}
+
+/* 오른쪽 둥근 버튼 */
+.fabs{position:fixed;z-index:450;right:12px;display:flex;flex-direction:column;gap:10px;transition:top .25s}
+.fab{width:50px;height:50px;border:0;border-radius:50%;background:#fff;box-shadow:0 2px 10px #0000001f;display:grid;place-items:center;color:var(--navy)}
+
+/* 지도 핀 */
+.mk{position:absolute;transform:translate(-50%,calc(-100% - 7px));background:#fff;border-radius:10px;box-shadow:0 2px 8px #00000033;white-space:nowrap;text-align:center;cursor:pointer;font-weight:800;color:var(--navy)}
+.mk:after{content:"";position:absolute;left:50%;bottom:-6px;margin-left:-7px;border:7px solid transparent;border-bottom:0;border-top-color:#fff}
+.mk .mh{background:var(--navy);color:#fff;font-size:13px;font-weight:700;padding:4px 12px;border-radius:10px 10px 0 0;max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.mk .mb{font-size:16px;padding:5px 12px 6px}
+.mk.ps .mh{background:var(--blue)}.mk.po .mh{background:var(--orange)}
+.mk.best .mh{background:var(--yellow);color:var(--navy)}
+.mk.sel{outline:3px solid var(--navy);z-index:1}
+.mk.mini{border-radius:8px;border-left:5px solid var(--navy)}
+.mk.mini.ps{border-left-color:var(--blue)}.mk.mini.po{border-left-color:var(--orange)}
+.mk.mini.best{background:var(--yellow)}.mk.mini.best:after{border-top-color:var(--yellow)}
+.mk.mini .mb{font-size:13px;padding:3px 8px}
+.mk.gu .mh{font-size:14px}.mk.gu .mb{font-size:18px}
+.me-dot{width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#2f6fec;border:3px solid #fff;box-shadow:0 0 0 6px #2f6fec33}
+
+/* 아래 시트 */
+.sheet{position:fixed;z-index:600;left:0;right:0;top:var(--full,170px);bottom:calc(var(--tabh) + var(--safeb));background:#fff;border-radius:22px 22px 0 0;box-shadow:0 -4px 18px #0000001f;display:flex;flex-direction:column;transform:translateY(var(--y,0));transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+.sheet.drag{transition:none}
+.grab{flex:none;touch-action:none;cursor:grab}
+.handle{width:44px;height:5px;border-radius:3px;background:#c8ccd4;margin:10px auto 6px}
+.tabs{display:flex;align-items:flex-end;gap:22px;padding:0 20px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:none;padding:10px 0 11px;font-size:17px;font-weight:700;color:#8b93a3;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--navy);border-bottom-color:var(--navy)}
+.tabs .sp{flex:1}
+.tabs .tool{font-size:13px;font-weight:700;color:var(--navy);padding:6px 10px;border:1px solid var(--line);border-radius:999px;margin-bottom:8px}
+.tabs .tool.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.stat{flex:none;padding:8px 20px;font-size:13px;color:var(--sub);background:#f6f7fa;border-bottom:1px solid var(--line)}
+.stat b{color:var(--navy)}
+.body{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.item{display:flex;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line);cursor:pointer}
+.item:active{background:#f4f6fa}
+.rank{flex:none;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-weight:800;font-size:16px;color:#5c6578}
+.rank.r1{background:var(--yellow);color:var(--navy)}
+.mid{flex:1;min-width:0}
+.nm{font-size:18px;font-weight:800;color:var(--navy);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nm .star{color:#f5a524;font-size:15px;margin-left:2px}
+.ds{font-size:14px;color:var(--sub);margin-top:3px}
+.tags{margin-top:6px;display:flex;flex-wrap:wrap;gap:5px}
+.tag{font-size:13px;font-weight:700;padding:3px 8px;border-radius:6px;background:#eceff4;color:#4f596b}
+.tag.s{background:var(--blue);color:#fff}.tag.o{background:#e0e7f3;color:#29426f}.tag.w{background:#fff1c7;color:#7a5b00}
+.tag.off{background:#f1f2f4;color:#8b93a3;border:1px solid #e1e4e9}
+.warn{font-size:14px;color:#b5561a;font-weight:600;margin-top:5px}
+.rt{flex:none;text-align:right}
+.pr{font-size:21px;font-weight:800;color:var(--navy);letter-spacing:-.02em}
+.pr small{font-size:14px;font-weight:700;margin-left:1px}
+.pr2{font-size:13px;color:var(--sub);margin-top:2px}
+.up{color:#c0362c;font-weight:800}.dn{color:#1f7a3a;font-weight:800}
+.empty{padding:40px 20px;text-align:center;color:var(--sub);font-size:15px;line-height:1.6}
+.foot{padding:14px 20px 24px;font-size:12px;color:#8b93a3;line-height:1.6}
+
+/* 상세 */
+.dhead{flex:none;display:flex;align-items:center;gap:6px;padding:14px 10px 14px 6px;background:var(--navy);color:#fff}
+.dhead .back,.dhead .ic{border:0;background:none;color:#fff;width:44px;height:44px;display:grid;place-items:center;flex:none}
+.dhead .tt{flex:1;min-width:0}
+.dhead .tt b{display:block;font-size:22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dhead .tt span{font-size:14px;opacity:.8}
+.drows{padding:6px 24px 0}
+.dr{display:flex;gap:14px;padding:16px 0;border-bottom:1px solid var(--line)}
+.dr .k{flex:none;width:78px;font-size:15px;color:var(--sub);padding-top:3px}
+.dr .v{flex:1;min-width:0;font-size:15px;color:#4f596b;line-height:1.55}
+.dr .v b{display:block;font-size:20px;color:var(--navy);line-height:1.4}
+.dr .v a{color:#2c5cb0;font-weight:700}
+.dnote{padding:16px 24px 4px;font-size:13px;color:var(--sub);line-height:1.6}
+.dbtns{display:flex;gap:8px;padding:14px 24px 26px}
+.big{flex:1;height:56px;border:0;border-radius:14px;background:#4870ad;color:#fff;font-size:18px;font-weight:800;display:grid;place-items:center}
+.big.alt{flex:none;width:120px;background:#eef1f6;color:var(--navy);font-size:15px}
+
+/* 아래 탭바 */
+.tabbar{position:fixed;z-index:700;left:0;right:0;bottom:0;height:calc(var(--tabh) + var(--safeb));padding-bottom:var(--safeb);background:#fff;border-top:1px solid var(--line);display:flex}
+.tabbar a,.tabbar button{flex:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:13px;font-weight:700;color:#7d8597}
+.tabbar .on{color:var(--navy)}
+
+/* 필터·안내 패널 */
+.dim{position:fixed;inset:0;z-index:900;background:#0007;display:none}
+.dim.show{display:block}
+.panel{position:fixed;z-index:950;left:0;right:0;bottom:0;max-height:86dvh;overflow:auto;background:#fff;border-radius:22px 22px 0 0;padding:8px 22px calc(18px + var(--safeb));transform:translateY(105%);transition:transform .28s}
+.panel.show{transform:none}
+.panel h3{font-size:20px;color:var(--navy);margin:14px 0 6px}
+.panel h4{font-size:14px;color:var(--sub);margin:18px 0 8px;font-weight:700}
+.opts{display:flex;flex-wrap:wrap;gap:8px}
+.opt{height:40px;padding:0 14px;border:1px solid #d9dde5;border-radius:999px;background:#fff;font-size:15px;font-weight:700;color:#4f596b}
+.opt.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.panel .big{width:100%;margin-top:22px;flex:none}
+.panel p,.panel li{font-size:14px;color:#4f596b;line-height:1.7}
+.panel ul{padding-left:18px;margin:6px 0}
+.lg{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:4px}
+.toast{position:fixed;z-index:1000;left:50%;bottom:calc(var(--tabh) + 30px);transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+
+/* 넓은 화면: 시트를 왼쪽 패널로 */
+@media(min-width:900px){
+ .top{right:auto;width:440px}
+ .sheet{left:12px;right:auto;width:440px;top:var(--full,130px);bottom:12px;border-radius:18px;transform:none!important}
+ .handle{display:none}
+ .tabbar{display:none}
+ .fabs{right:16px;top:16px!important}
+ .panel{left:50%;right:auto;width:480px;margin-left:-240px;bottom:auto;top:8dvh;border-radius:20px;transform:translateY(-140%)}
+ .panel.show{transform:none}
+ .leaflet-control-attribution{display:block}
+}
+</style></head><body>
+<div id="map"></div>
+
+<div class="top" id="top">
+  <div class="row1">
+    <button class="brand" id="menuBtn" aria-label="안내">
+      <svg width="26" height="30" viewBox="0 0 26 30"><path d="M13 29s11-10.2 11-17.5C24 5.2 19 1 13 1S2 5.2 2 11.5C2 18.8 13 29 13 29z" fill="#1b2b4b"/><path d="M9 7h6v9H9zM15 9l3 2v5a1 1 0 0 0 2 0v-6l-2-2" fill="none" stroke="#f6c94e" stroke-width="2" stroke-linejoin="round"/></svg>
+      <svg width="22" height="18" viewBox="0 0 22 18"><path d="M2 2h18M2 9h18M2 16h18" stroke="#1b2b4b" stroke-width="2.6" stroke-linecap="round"/></svg>
+    </button>
+    <label class="search"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7" fill="none" stroke="#1b2b4b" stroke-width="2.4"/><path d="M16 16l5 5" stroke="#1b2b4b" stroke-width="2.4" stroke-linecap="round"/></svg>
+      <input id="q" type="search" placeholder="주유소, 동네, 도로명으로 검색" autocomplete="off"><button class="x" id="qx" hidden aria-label="지우기">✕</button></label>
+  </div>
+  <div class="chips">
+    <button class="chip" id="cFuel">휘발유 ▾</button>
+    <button class="chip" id="cFilter">필터</button>
+    <button class="chip" id="cS">상생카드</button>
+    <button class="chip" id="cO">온누리</button>
+    <button class="chip" id="cOpen">영업 중</button>
+  </div>
+  <span class="notice demo" id="demo" hidden>미리보기용 가상 데이터입니다</span>
+  <span class="notice stale" id="stale" hidden>가격 갱신이 하루 넘게 멈췄습니다</span>
+</div>
+
+<div class="fabs" id="fabs">
+  <button class="fab" id="fHome" aria-label="광주 전체 보기"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7M6 9v11h12V9M10 20v-6h4v6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg></button>
+  <button class="fab" id="fMe" aria-label="내 위치"><svg width="26" height="26" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+  <button class="fab" id="fInfo" aria-label="안내"><svg width="24" height="24" viewBox="0 0 24 24"><text x="12" y="19" text-anchor="middle" font-family="Georgia,serif" font-style="italic" font-weight="700" font-size="19" fill="currentColor">i</text></svg></button>
+</div>
+
+<section class="sheet" id="sheet">
+  <div id="listView" style="display:flex;flex-direction:column;min-height:0;flex:1">
+    <div class="grab" id="grab"><div class="handle"></div>
+      <div class="tabs"><button id="tAll" class="on">주유소 <span id="nAll"></span></button><button id="tFav">찜 <span id="nFav"></span></button><span class="sp"></span>
+        <button class="tool" id="tScope" title="지도에 보이는 곳만">지도 범위</button><button class="tool" id="tSort">가격순</button></div>
+    </div>
+    <div class="stat" id="stat"></div>
+    <div class="body" id="list"></div>
+  </div>
+  <div id="detail" style="display:none;flex-direction:column;min-height:0;flex:1"></div>
+</section>
+
+<nav class="tabbar">
+  <a class="on" href="./"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M3 6l6-2.5 6 2.5 6-2.5v14.5L15 20.5 9 18l-6 2.5z M9 3.5V18 M15 6v14.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>주유소 지도</a>
+  <a href="merchants.html"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9h16M9 20v-6h6v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>전체 가맹점</a>
+  <button id="nbInfo"><svg width="26" height="26" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6M12 7.2v.1" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>안내</button>
+</nav>
+
+<div class="dim" id="dim"></div>
+<div class="panel" id="filterPanel">
+  <div class="handle"></div><h3>필터</h3>
+  <h4>결제 수단</h4><div class="opts" data-k="pay"><button class="opt" data-v="any">둘 중 하나라도</button><button class="opt" data-v="s">상생카드</button><button class="opt" data-v="o">디지털 온누리</button><button class="opt" data-v="both">둘 다 되는 곳</button></div>
+  <h4>기름 종류</h4><div class="opts" data-k="fuel"><button class="opt" data-v="gas">휘발유</button><button class="opt" data-v="diesel">경유</button></div>
+  <h4>자치구</h4><div class="opts" data-k="gu"><button class="opt" data-v="">전체</button><button class="opt" data-v="동구">동구</button><button class="opt" data-v="서구">서구</button><button class="opt" data-v="남구">남구</button><button class="opt" data-v="북구">북구</button><button class="opt" data-v="광산구">광산구</button></div>
+  <h4>정렬</h4><div class="opts" data-k="sort"><button class="opt" data-v="price">가격순</button><button class="opt" data-v="dist">가까운 순</button></div>
+  <h4>목록 범위</h4><div class="opts" data-k="scope"><button class="opt" data-v="all">전체</button><button class="opt" data-v="map">지도에 보이는 곳</button></div>
+  <h4>그 밖에</h4><div class="opts"><button class="opt" data-t="open">지금 영업 중</button><button class="opt" data-t="wash">세차장</button><button class="opt" data-t="cvs">편의점</button></div>
+  <button class="big" id="fOk">확인</button>
+</div>
+<div class="panel" id="infoPanel">
+  <div class="handle"></div><h3>광주 상생·온누리 주유소 지도</h3>
+  <p id="infoGen"></p>
+  <h4>지도 표시</h4>
+  <p><span class="lg" style="background:#1b2b4b"></span>두 결제 모두 · <span class="lg" style="background:#3d67b1"></span>상생카드 · <span class="lg" style="background:#c2561a"></span>온누리 · <span class="lg" style="background:#f6c94e"></span>보이는 곳 중 최저가<br>멀리서 보면 자치구별 최저가, 확대하면 주유소별 가격이 보입니다.</p>
+  <h4>가격 변동 ▲▼</h4>
+  <p>직전 수집(하루 3회) 대비 오르내림입니다. 국제유가·유류세에 따라 광주 전체가 같이 움직이므로, 다른 주유소·평균가와 함께 보세요.</p>
+  <h4>홈 화면에 앱처럼 추가</h4>
+  <ul><li><b>아이폰(Safari)</b>: 아래 공유 버튼 → 홈 화면에 추가</li><li><b>갤럭시(Chrome)</b>: 오른쪽 위 ⋮ → 홈 화면에 추가 또는 앱 설치</li><li><b>갤럭시(삼성 인터넷)</b>: 아래 ≡ → 현재 페이지 추가 → 홈 화면</li></ul>
+  <h4>자료 출처</h4>
+  <p>가격·위치: 한국석유공사 오피넷 · 가맹점: 광주상생카드 2026-10-06, 디지털 온누리 2026-10-31 목록 · 영업시간은 참고용 · 지도 © OpenStreetMap 기여자<br>주유 전 결제 가능 여부를 꼭 확인하세요.</p>
+  <button class="big" id="iOk">닫기</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const DB = __DATA__;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const won = v => v ? v.toLocaleString() : "-";
+const GU = ["동구","서구","남구","북구","광산구"];
+const desk = () => matchMedia("(min-width:900px)").matches;
+
+// 상태 (필터는 휴대폰에 기억)
+const S = Object.assign({fuel:"gas", pay:"any", gu:"", sort:"price", scope:"all", open:false, wash:false, cvs:false, tab:"all"},
+  (() => { try { return JSON.parse(localStorage.getItem("opt") || "{}"); } catch (e) { return {}; } })());
+S.tab = "all"; if (S.sort === "dist") S.sort = "price";
+const saveOpt = () => { try { localStorage.setItem("opt", JSON.stringify(S)); } catch (e) {} };
+let here = null, sel = null, meMark = null;
+
+function fid(s) { return s.id || (s.gu + "|" + s.name); }
+let fav = (() => { try { return new Set(JSON.parse(localStorage.getItem("fav") || "[]")); } catch (e) { return new Set(); } })();
+const saveFav = () => { try { localStorage.setItem("fav", JSON.stringify([...fav])); } catch (e) {} };
+
+// "24시간" 또는 "06:00-23:00" → true/false, 미입력·해석불가 → null
+function isOpen(h) {
+  if (!h) return null;
+  if (h.includes("24시")) return true;
+  const m = h.match(/(\d{1,2}):(\d{2})\s*[-~]\s*(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const p = new Intl.DateTimeFormat("en-GB", {timeZone:"Asia/Seoul", hour:"2-digit", minute:"2-digit", hourCycle:"h23"}).format(new Date()).split(":");
+  const now = +p[0]*60 + +p[1], a = +m[1]*60 + +m[2], b = +m[3]*60 + +m[4];
+  return a < b ? now >= a && now < b : now >= a || now < b;
+}
+const km = s => { const r = Math.PI/180, x = (s.lon-here[1])*r*Math.cos((s.lat+here[0])*r/2), y = (s.lat-here[0])*r; return Math.hypot(x,y)*6371; };
+const payCls = s => s.s && s.o ? "pb" : s.s ? "ps" : "po";
+function chg(now, before) {
+  if (!now || !before || now === before) return "";
+  const d = now - before;
+  return `<span class="${d > 0 ? "up" : "dn"}">${d > 0 ? "▲" : "▼"}${Math.abs(d)}</span>`;
+}
+function toast(t) { const e = $("toast"); e.textContent = t; e.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("show"), 1800); }
+
+// ---------- 지도 ----------
+let map = null, layer = null;
+if (window.L) {
+  map = L.map("map", {zoomControl: false, attributionControl: true}).setView([35.155, 126.85], 12);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap"}).addTo(map);
+  if (desk()) L.control.zoom({position: "bottomright"}).addTo(map);
+  layer = L.layerGroup().addTo(map);
+} else $("map").innerHTML = '<p style="padding:200px 20px;text-align:center;color:#667">지도를 불러오지 못했습니다. 인터넷 연결을 확인하세요.</p>';
+
+// ---------- 아래 시트 (끌어서 높이 조절) ----------
+const sheet = $("sheet");
+let snap = "mid";
+function fullTop() { return Math.round($("top").getBoundingClientRect().bottom + 4); }
+function offsets() {
+  const full = fullTop(), avail = innerHeight - full;           // 시트 위치는 full 기준으로 아래로 민 거리
+  return {full: 0, mid: Math.max(0, Math.round(innerHeight * 0.52) - full), mini: Math.max(0, avail - 118 - 64)};
+}
+function setSnap(v, quiet) {
+  snap = v;
+  sheet.style.setProperty("--full", fullTop() + "px");
+  const y = desk() ? 0 : offsets()[v];
+  sheet.style.setProperty("--y", y + "px");
+  $("list").style.paddingBottom = y + "px";
+  const d = $("detail").querySelector(".body"); if (d) d.style.paddingBottom = y + "px";
+  placeFabs();
+  if (!quiet && map) setTimeout(() => map.invalidateSize(), 300);
+}
+function sheetTop() { return desk() ? innerHeight : fullTop() + offsets()[snap]; }
+function placeFabs() {
+  if (desk()) return;
+  const t = fullTop() + offsets()[snap];
+  $("fabs").style.top = Math.max(fullTop() + 6, t - 186) + "px";
+  const hide = t - fullTop() < 190;
+  $("fabs").style.opacity = hide ? 0 : 1; $("fabs").style.pointerEvents = hide ? "none" : "";
+}
+function dragOn(el) {
+  let y0 = null, base = 0, moving = false, pid = null;
+  el.addEventListener("pointerdown", e => {
+    if (desk()) return;
+    y0 = e.clientY; base = offsets()[snap]; moving = false; pid = e.pointerId;
+  });
+  el.addEventListener("pointermove", e => {
+    if (y0 === null) return;
+    const dy = e.clientY - y0;
+    if (!moving && Math.abs(dy) > 8) { moving = true; sheet.classList.add("drag"); try { el.setPointerCapture(pid); } catch (err) {} }
+    if (!moving) return;
+    const o = offsets(); sheet.style.setProperty("--y", Math.min(o.mini, Math.max(0, base + dy)) + "px");
+  });
+  const end = e => {
+    if (y0 === null) return;
+    const dy = e.clientY - y0, o = offsets(), cur = base + dy, was = moving; y0 = null; moving = false;
+    sheet.classList.remove("drag");
+    if (!was) return;
+    el._skip = true; setTimeout(() => el._skip = false, 80);
+    const order = ["full", "mid", "mini"];
+    let best = order.reduce((a, b) => Math.abs(o[a] - cur) <= Math.abs(o[b] - cur) ? a : b);
+    if (Math.abs(dy) > 40 && best === snap) best = order[Math.max(0, Math.min(2, order.indexOf(snap) + (dy > 0 ? 1 : -1)))];
+    setSnap(best);
+  };
+  el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+  el.addEventListener("click", e => { if (el._skip) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
+dragOn($("grab"));
+$("grab").querySelector(".handle").onclick = () => setSnap(snap === "full" ? "mid" : "full");
+addEventListener("resize", () => setSnap(snap, true));
+
+// ---------- 걸러내기 ----------
+function pass(s, ignoreScope) {
+  const q = $("q").value.trim().toLowerCase();
+  if (S.pay === "both" ? !(s.s && s.o) : S.pay === "s" ? !s.s : S.pay === "o" ? !s.o : false) return false;
+  if (S.gu && s.gu !== S.gu) return false;
+  if (S.open && isOpen(s.hours) !== true) return false;
+  if (S.wash && !s.wash) return false;
+  if (S.cvs && !s.cvs) return false;
+  if (q && !(s.name + " " + (s.road || "") + " " + (s.jibun || "") + " " + s.gu + " " + (s.brand || "")).toLowerCase().includes(q)) return false;
+  if (!ignoreScope && S.scope === "map") { if (!map || !s.lat || !map.getBounds().contains([s.lat, s.lon])) return false; }
+  return true;
+}
+function sorted(rows) {
+  const f = S.fuel;
+  if (S.sort === "dist" && here) return rows.sort((a, b) => (a.lat ? km(a) : 1e9) - (b.lat ? km(b) : 1e9));
+  return rows.sort((a, b) => (a[f] || 1e9) - (b[f] || 1e9));
+}
+
+// ---------- 지도 핀 ----------
+function drawPins() {
+  if (!map) return;
+  layer.clearLayers();
+  const f = S.fuel, z = map.getZoom(), rows = DB.stations.filter(s => s.lat && pass(s, true));
+  const icon = h => L.divIcon({className: "", iconSize: [0, 0], iconAnchor: [0, 0], html: h});
+  if (z <= 12) {                                                   // 멀리서: 자치구별 최저가
+    const g = {};
+    rows.forEach(s => { (g[s.gu] = g[s.gu] || []).push(s); });
+    const mins = Object.values(g).map(a => Math.min(...a.map(s => s[f] || 1e9)));
+    const low = Math.min(...mins);
+    Object.entries(g).forEach(([gu, a]) => {
+      const lat = a.reduce((t, s) => t + s.lat, 0) / a.length, lon = a.reduce((t, s) => t + s.lon, 0) / a.length;
+      const m = Math.min(...a.map(s => s[f] || 1e9));
+      L.marker([lat, lon], {icon: icon(`<div class="mk gu${m === low ? " best" : ""}"><div class="mh">${gu} · ${a.length}곳</div><div class="mb">${m < 1e9 ? won(m) + "원부터" : "가격 없음"}</div></div>`),
+        zIndexOffset: m === low ? 1000 : 0})
+        .on("click", () => map.fitBounds(a.map(s => [s.lat, s.lon]), padOpt())).addTo(layer);
+    });
+    return;
+  }
+  const b = map.getBounds().pad(0.1), vis = rows.filter(s => b.contains([s.lat, s.lon]));
+  const low = Math.min(...vis.map(s => s[f] || 1e9));
+  const full = z >= 15;
+  vis.forEach(s => {
+    const best = s[f] && s[f] === low, cls = `mk ${payCls(s)}${best ? " best" : ""}${full ? "" : " mini"}${sel === s ? " sel" : ""}`;
+    const nm = s.name.replace(/^\((주|유)\)\s*/, "").replace(/^(주식회사|유한회사)\s*/, "").replace(/주유소$/, "");
+    L.marker([s.lat, s.lon], {icon: icon(`<div class="${cls}">${full ? `<div class="mh">${esc(nm)}</div>` : ""}<div class="mb">${s[f] ? won(s[f]) : "-"}</div></div>`),
+      zIndexOffset: sel === s ? 3000 : best ? 2000 : -(s[f] || 3000)})
+      .on("click", () => openDetail(s, true)).addTo(layer);
+  });
+}
+function padOpt() {
+  if (desk()) return {paddingTopLeft: [480, 40], paddingBottomRight: [80, 40], maxZoom: 15};
+  return {paddingTopLeft: [30, fullTop() + 30], paddingBottomRight: [70, innerHeight - sheetTop() + 30], maxZoom: 15};
+}
+
+// ---------- 목록 ----------
+function render(fit) {
+  const f = S.fuel;
+  const all = DB.stations.filter(s => pass(s));
+  const favRows = DB.stations.filter(s => fav.has(fid(s)));
+  const rows = sorted(S.tab === "fav" ? favRows.filter(s => pass(s, true)) : all);
+  $("nAll").textContent = all.length; $("nFav").textContent = favRows.length || "";
+  const prices = rows.map(s => s[f]).filter(Boolean), low = Math.min(...prices);
+  const avg = prices.length ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length) : 0;
+  $("stat").innerHTML = (avg ? `${f === "gas" ? "휘발유" : "경유"} 평균 <b>${won(avg)}원</b> · 최저 <b>${won(low)}원</b> · ` : "") + `오피넷 ${esc(DB.generated.slice(5).replace("-", "/"))} 연결`;
+  let rank = 0;
+  const html = rows.map(s => {
+    const op = isOpen(s.hours), p = s[f], o = f === "gas" ? "diesel" : "gas";
+    if (p && S.sort === "price") rank++;
+    const rk = p && S.sort === "price" ? `<div class="rank${p === low ? " r1" : ""}">${rank}</div>` : `<div class="rank">${here && s.lat && S.sort === "dist" ? "" : ""}</div>`;
+    const ds = [s.gu, op === true ? (s.hours && s.hours.includes("24") ? "24시간" : "영업 중") : op === false ? "영업 종료" : "", here && s.lat ? km(s).toFixed(1) + "km" : "", s.brand].filter(Boolean).join(" · ");
+    const tags = (s.s ? `<span class="tag ${s.s === "check" ? "w" : "s"}">상생카드${s.s === "check" ? " 확인필요" : ""}</span>` : "")
+      + (s.o ? `<span class="tag ${s.o === "check" ? "w" : "o"}">디지털 온누리${s.o === "check" ? " 확인필요" : ""}</span>` : "")
+      + (op === false ? '<span class="tag off">영업 종료</span>' : "");
+    return `<div class="item" data-id="${esc(fid(s))}">${rk}<div class="mid"><div class="nm">${esc(s.name)}${fav.has(fid(s)) ? '<span class="star">★</span>' : ""}</div>
+      <div class="ds">${esc(ds)}</div><div class="tags">${tags}</div>${s.lat ? "" : '<div class="warn">오피넷 가격을 연결하지 못했어요</div>'}</div>
+      <div class="rt"><div class="pr">${p ? won(p) + "<small>원</small>" : "-"}</div><div class="pr2">${chg(p, s["p" + f])}${chg(p, s["p" + f]) ? " " : ""}${s[o] ? (o === "gas" ? "휘발유 " : "경유 ") + won(s[o]) : ""}</div></div></div>`;
+  }).join("");
+  $("list").innerHTML = (html || `<div class="empty">${S.tab === "fav" ? "찜한 주유소가 없어요.<br>주유소를 눌러 🔖 버튼으로 찜해 보세요." : "조건에 맞는 주유소가 없어요.<br>필터나 지도 범위를 바꿔 보세요."}</div>`)
+    + '<div class="foot">가격·위치: 한국석유공사 오피넷 · 가맹: 상생카드 2026-10-06, 온누리 2026-10-31 목록 · 영업시간은 참고용 · 지도 © OpenStreetMap<br>주유 전 결제 가능 여부를 확인하세요.</div>';
+  drawPins();
+  if (fit && map) { const pts = rows.filter(s => s.lat).map(s => [s.lat, s.lon]); if (pts.length) map.fitBounds(pts, padOpt()); }
+  syncChips();
+}
+$("list").addEventListener("click", e => {
+  const it = e.target.closest(".item"); if (!it) return;
+  const s = DB.stations.find(x => fid(x) === it.dataset.id); if (s) openDetail(s, false);
+});
+
+// ---------- 상세 ----------
+const BM = on => `<svg width="24" height="26" viewBox="0 0 24 26"><path d="M5 2h14v22l-7-5-7 5z" fill="${on ? "#f6c94e" : "none"}" stroke="${on ? "#f6c94e" : "#fff"}" stroke-width="2.4" stroke-linejoin="round"/></svg>`;
+function openDetail(s, fromMap, pan = true) {
+  sel = s;
+  const f = S.fuel, op = isOpen(s.hours);
+  const prices = DB.stations.filter(x => x[f]).map(x => x[f]);
+  const avg = prices.length ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length) : 0;
+  const diff = s[f] && avg ? s[f] - avg : null;
+  const pay = x => x === "check" ? "가맹 목록에 있으나 확인 필요" : x ? "결제 가능(가맹 목록 기준)" : "가맹 목록에 없음";
+  const kakao = "https://map.kakao.com/link/search/" + encodeURIComponent("광주 " + s.name);
+  const naver = "https://map.naver.com/p/search/" + encodeURIComponent("광주 " + s.gu + " " + s.name);
+  $("detail").innerHTML = `
+    <div class="grab dhead" id="dgrab"><button class="back" id="dBack" aria-label="뒤로"><svg width="14" height="24" viewBox="0 0 14 24"><path d="M12 2L3 12l9 10" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="tt"><b>${esc(s.name)}</b><span>${esc([s.brand, s.gu].filter(Boolean).join(" · "))}</span></div>
+      <button class="ic" id="dFav" aria-label="찜">${BM(fav.has(fid(s)))}</button>
+      <button class="ic" id="dShare" aria-label="공유"><svg width="24" height="26" viewBox="0 0 24 26"><path d="M12 16V2M6 8l6-6 6 6M5 12H3v12h18V12h-2" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+    <div class="body"><div class="drows">
+      <div class="dr"><div class="k">휘발유</div><div class="v"><b>${s.gas ? won(s.gas) + "원" : "-"} ${chg(s.gas, s.pgas)}</b>${f === "gas" && diff !== null ? (diff < 0 ? `광주 평균보다 ${won(-diff)}원 싸요` : diff > 0 ? `광주 평균보다 ${won(diff)}원 비싸요` : "광주 평균과 같아요") : ""}</div></div>
+      <div class="dr"><div class="k">경유</div><div class="v"><b>${s.diesel ? won(s.diesel) + "원" : "-"} ${chg(s.diesel, s.pdiesel)}</b>${f === "diesel" && diff !== null ? (diff < 0 ? `광주 평균보다 ${won(-diff)}원 싸요` : diff > 0 ? `광주 평균보다 ${won(diff)}원 비싸요` : "광주 평균과 같아요") : ""}</div></div>
+      <div class="dr"><div class="k">결제</div><div class="v"><b>${[s.s ? "상생카드" : "", s.o ? "디지털 온누리" : ""].filter(Boolean).join(" · ") || "-"}</b>상생카드: ${pay(s.s)}<br>온누리: ${pay(s.o)}</div></div>
+      <div class="dr"><div class="k">영업 시간</div><div class="v"><b>${esc(s.hours || "확인 안 됨")}</b>${op === true ? "지금 영업 중" : op === false ? "지금은 영업 종료" : "영업시간 정보가 없어요"}${s.note ? "<br>※ " + esc(s.note) : ""}</div></div>
+      <div class="dr"><div class="k">주소</div><div class="v"><b style="font-size:16px">${esc(s.road || s.jibun || "-")}</b>${s.road && s.jibun ? esc(s.jibun) : ""}</div></div>
+      ${s.tel ? `<div class="dr"><div class="k">전화</div><div class="v"><a href="tel:${esc(s.tel)}">${esc(s.tel)}</a></div></div>` : ""}
+      ${s.wash || s.cvs ? `<div class="dr"><div class="k">부가 시설</div><div class="v"><b style="font-size:16px">${[s.wash ? "세차장" : "", s.cvs ? "편의점" : ""].filter(Boolean).join(" · ")}</b></div></div>` : ""}
+    </div>
+    <div class="dnote">가격은 오피넷 ${esc(DB.generated)} 수집 기준이에요${s.date ? ` (주유소 신고일 ${esc(s.date)})` : ""}. ${s.lat ? "" : "이 주유소는 오피넷 가격을 연결하지 못했어요. "}결제 가능 여부는 주유 전에 확인하세요.</div>
+    <div class="dbtns"><a class="big" target="_blank" rel="noopener" href="${kakao}">카카오맵 길찾기</a><a class="big alt" target="_blank" rel="noopener" href="${naver}">네이버지도</a></div></div>`;
+  $("listView").style.display = "none"; $("detail").style.display = "flex";
+  dragOn($("dgrab"));
+  $("dBack").onclick = closeDetail;
+  $("dFav").onclick = () => { const id = fid(s); fav.has(id) ? fav.delete(id) : fav.add(id); saveFav(); $("dFav").innerHTML = BM(fav.has(id)); toast(fav.has(id) ? "찜했어요" : "찜을 해제했어요"); render(false); };
+  $("dShare").onclick = async () => {
+    const url = location.href.split("#")[0] + "#s=" + encodeURIComponent(fid(s));
+    const text = `${s.name} 휘발유 ${won(s.gas)}원 · 경유 ${won(s.diesel)}원`;
+    try { if (navigator.share) await navigator.share({title: s.name, text, url}); else { await navigator.clipboard.writeText(url); toast("링크를 복사했어요"); } } catch (e) {}
+  };
+  try { history.replaceState(null, "", "#s=" + encodeURIComponent(fid(s))); } catch (e) {}
+  setSnap(fromMap && !desk() ? "mid" : snap === "mini" ? "mid" : snap);
+  if (pan && map && s.lat) {
+    const z = Math.max(map.getZoom(), 15), pt = map.project([s.lat, s.lon], z);
+    const off = desk() ? [226, 0] : [0, (fullTop() + sheetTop()) / 2 - innerHeight / 2];
+    map.setView(map.unproject(pt.subtract(off), z), z, {animate: true});
+  }
+  drawPins();
+}
+function closeDetail() {
+  sel = null;
+  $("detail").style.display = "none"; $("listView").style.display = "flex";
+  try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+  setSnap(snap); drawPins();
+}
+
+// ---------- 칩·버튼·패널 ----------
+function syncChips() {
+  $("cFuel").textContent = (S.fuel === "gas" ? "휘발유" : "경유") + " ▾";
+  $("cS").classList.toggle("on", S.pay === "s" || S.pay === "both");
+  $("cO").classList.toggle("on", S.pay === "o" || S.pay === "both");
+  $("cOpen").classList.toggle("on", S.open);
+  const n = (S.gu ? 1 : 0) + (S.wash ? 1 : 0) + (S.cvs ? 1 : 0) + (S.scope === "map" ? 1 : 0) + (S.sort === "dist" ? 1 : 0);
+  $("cFilter").innerHTML = "필터" + (n ? `<span class="cnt">${n}</span>` : "");
+  $("cFilter").classList.toggle("on", n > 0);
+  $("tScope").classList.toggle("on", S.scope === "map");
+  $("tSort").textContent = S.sort === "dist" ? "가까운 순" : "가격순";
+  $("tAll").classList.toggle("on", S.tab === "all"); $("tFav").classList.toggle("on", S.tab === "fav");
+  document.querySelectorAll("#filterPanel .opts[data-k]").forEach(g => g.querySelectorAll(".opt").forEach(b => b.classList.toggle("on", S[g.dataset.k] === b.dataset.v)));
+  document.querySelectorAll("#filterPanel .opt[data-t]").forEach(b => b.classList.toggle("on", !!S[b.dataset.t]));
+}
+function apply(fit) { saveOpt(); render(fit && !sel); if (sel) openDetail(sel, false, false); }
+$("cFuel").onclick = () => { S.fuel = S.fuel === "gas" ? "diesel" : "gas"; apply(false); toast(S.fuel === "gas" ? "휘발유 가격으로 봅니다" : "경유 가격으로 봅니다"); };
+function togglePay(k) {               // 상생·온누리 칩: 둘 다 켜면 두 결제 모두 되는 곳
+  const s = S.pay === "s" || S.pay === "both", o = S.pay === "o" || S.pay === "both";
+  const ns = k === "s" ? !s : s, no = k === "o" ? !o : o;
+  S.pay = ns && no ? "both" : ns ? "s" : no ? "o" : "any"; apply(true);
+}
+$("cS").onclick = () => togglePay("s"); $("cO").onclick = () => togglePay("o");
+$("cOpen").onclick = () => { S.open = !S.open; apply(false); };
+$("tScope").onclick = () => { S.scope = S.scope === "map" ? "all" : "map"; apply(false); toast(S.scope === "map" ? "지도에 보이는 주유소만 목록에 보여요" : "전체 목록을 보여요"); };
+$("tSort").onclick = () => { if (S.sort === "price") { S.sort = "dist"; if (!here) return locate(); } else S.sort = "price"; apply(false); };
+$("tAll").onclick = () => { S.tab = "all"; render(false); };
+$("tFav").onclick = () => { S.tab = "fav"; render(false); };
+let qt; $("q").oninput = () => { $("qx").hidden = !$("q").value; clearTimeout(qt); qt = setTimeout(() => { render(!!$("q").value.trim()); if ($("q").value.trim() && snap === "mini") setSnap("mid"); }, 200); };
+$("q").onkeydown = e => { if (e.key === "Enter") $("q").blur(); };
+$("qx").onclick = e => { e.preventDefault(); $("q").value = ""; $("qx").hidden = true; render(false); };
+
+function openPanel(id) { $("dim").classList.add("show"); $(id).classList.add("show"); }
+function closePanels() { $("dim").classList.remove("show"); document.querySelectorAll(".panel").forEach(p => p.classList.remove("show")); }
+$("dim").onclick = closePanels;
+$("cFilter").onclick = () => { syncChips(); openPanel("filterPanel"); };
+document.querySelectorAll("#filterPanel .opts[data-k]").forEach(g => g.addEventListener("click", e => {
+  const b = e.target.closest(".opt"); if (!b) return; S[g.dataset.k] = b.dataset.v; syncChips();
+}));
+document.querySelectorAll("#filterPanel .opt[data-t]").forEach(b => b.onclick = () => { S[b.dataset.t] = !S[b.dataset.t]; syncChips(); });
+$("fOk").onclick = () => { closePanels(); if (S.sort === "dist" && !here) return locate(); apply(true); };
+const info = () => { $("infoGen").innerHTML = `오피넷 최종 연결 <b>${esc(DB.generated)}</b><br>하루 3번(09:17 · 13:17 · 18:17쯤) 자동으로 가격을 새로 받습니다. 오피넷이 응답하지 않으면 직전 가격을 그대로 보여 줍니다.`; openPanel("infoPanel"); };
+$("menuBtn").onclick = info; $("fInfo").onclick = info; $("nbInfo").onclick = info; $("iOk").onclick = closePanels;
+$("fHome").onclick = () => { if (!map) return; const pts = DB.stations.filter(s => s.lat).map(s => [s.lat, s.lon]); map.fitBounds(pts, padOpt()); };
+function locate() {
+  if (!navigator.geolocation) { S.sort = "price"; apply(false); return toast("위치 기능을 지원하지 않아요"); }
+  navigator.geolocation.getCurrentPosition(p => {
+    here = [p.coords.latitude, p.coords.longitude]; S.sort = "dist"; apply(false);
+    if (map) { if (meMark) meMark.remove(); meMark = L.marker(here, {icon: L.divIcon({className: "", iconSize: [0, 0], html: '<div class="me-dot"></div>'}), zIndexOffset: 5000}).addTo(map); map.setView(here, 14); }
+  }, () => { S.sort = "price"; apply(false); toast("위치 권한을 허용해 주세요"); }, {enableHighAccuracy: true, timeout: 10000});
+}
+$("fMe").onclick = locate;
+if (map) {
+  map.on("zoomend moveend", () => { drawPins(); if (S.scope === "map") render(false); });
+  map.on("click", () => { if (!desk() && snap === "full") setSnap("mid"); });
+}
+
+$("demo").hidden = !DB.demo;
+$("stale").hidden = Date.now() - DB.stamp < 26*3600*1000;
+setSnap("mid", true);
+render(true);
+const h = decodeURIComponent((location.hash.match(/#s=(.+)/) || [])[1] || "");
+if (h) { const s = DB.stations.find(x => fid(x) === h); if (s) openDetail(s, true); }
+</script></body></html>
