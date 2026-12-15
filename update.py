@@ -393,8 +393,6 @@ def fetch_stations(key):
                 if r.get(f):
                     st[f] = r[f]
             out.append(st)
-        if STATS["classified"] >= budget and uid not in PREV and uid not in OUTSIDE:
-            STATS["deferred"] = STATS.get("deferred", 0) + 1
     if not out:
         raise ApiDown("인증은 됐지만 광주 주유소가 한 곳도 조회되지 않았습니다. 마지막 응답: %s / 받은 행 %d건 / 첫 행: %s"
                       % (LAST.get("aroundAll", "없음"), STATS.get("rows", 0), STATS.get("first", "없음")))
@@ -443,8 +441,13 @@ def classify(key, uid, o, budget):
         return None
     if STATS["classified"] >= budget:
         return None                         # 이번엔 호출 수를 아끼고 다음 수집 때 확인한다
+    if STATS.get("fail_streak", 0) >= 5:    # 상세조회가 계속 비면 이번엔 포기: 아는 곳 가격 갱신이 먼저
+        STATS["deferred"] = STATS.get("deferred", 0) + 1
+        return None
     STATS["classified"] += 1
-    st = station_detail(key, uid)           # 광주 밖이면 OUTSIDE 에 기록하고 None
+    before = STATS["empty"]
+    st = station_detail(key, uid, (0.15, 2, 0))   # 광주 밖이면 OUTSIDE 에 기록하고 None
+    STATS["fail_streak"] = STATS.get("fail_streak", 0) + 1 if STATS["empty"] > before else 0
     if st:
         st["known"] = True                  # 부가정보도 방금 상세조회로 받았다
     return st
@@ -485,10 +488,10 @@ def fill_details(key, stations, budget=40):
     print("부가정보: 이미 아는 곳 %d곳, 새로 조회 %d곳" % (STATS["cached"], used))
 
 
-def station_detail(key, uid):
+def station_detail(key, uid, waits=(0.15, 1.5, 5, 0)):
     # 오피넷은 빠르게 연달아 부르면 오류 없이 빈 응답을 준다. 간격을 두고 다시 묻는다
     res = None
-    for wait in (0.15, 1.5, 5, 0):
+    for wait in waits:
         res = opinet("detailById", key, id=uid)
         time.sleep(0.15)
         if res:
@@ -888,8 +891,6 @@ def main():
     if not key:
         sys.exit("OPINET_KEY 가 없습니다. 저장소 Settings > Secrets and variables > Actions 에 등록하세요.")
     found = fetch_stations(key)
-    if STATS["empty"] > 100:
-        raise ApiDown("상세정보 응답이 비어 있는 곳이 너무 많아 갱신하지 않습니다(호출 한도 초과 가능, 누적 %d회)." % CALLS["n"])
     stations = combine(found)
     add_hours(stations)
     priced = sum(1 for s in stations if s["lat"])
