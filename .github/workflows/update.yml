@@ -5,7 +5,9 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "17 0,4,9 * * *"   # 한국시간 09:17 · 13:17 · 18:17, 하루 3회 (오피넷이 아침 8시경 한도가 풀리는 것으로 보여 그 뒤로 맞춤)
+    # GitHub 예약 실행은 몇 시간씩 밀리거나 빠진다. 30분마다 깨우고,
+    # 한국시간 09·13·18시 이후 아직 수집 안 했을 때만 실제로 수집한다(update.py skip_if_done)
+    - cron: "7,37 * * * *"
 
 permissions:
   contents: read
@@ -28,13 +30,14 @@ jobs:
           code=$?
           set -e
           if [ "$code" -eq 75 ]; then
-            echo "오피넷을 지금 쓸 수 없어 이번 갱신을 건너뜁니다. 사이트는 직전 내용이 유지됩니다."
+            echo "이번엔 갱신하지 않습니다(이미 수집했거나 오피넷 사용 불가). 사이트는 직전 내용이 유지됩니다."
             echo "skipped=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           exit "$code"
         env:
           OPINET_KEY: ${{ secrets.OPINET_KEY }}
+          RUN_EVENT: ${{ github.event_name }}
       - name: 전체 가맹점 페이지 복사
         if: steps.build.outputs.skipped != 'true'
         run: cp -r static/. _site/

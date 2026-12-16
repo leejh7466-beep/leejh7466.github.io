@@ -745,7 +745,36 @@ def rebuild_from_published():
     print("직전 가격(%s 기준)으로 페이지를 다시 만들었습니다." % data.get("generated", "?"))
 
 
+SLOTS = (9, 13, 18)                         # 한국시간 수집 시각(시). 예약 실행은 이 시각 이후 첫 번째 것만 수집한다
+
+
+def slot_start(now):
+    """now(한국시간) 직전의 수집 시각. 9시 전이면 전날 18시"""
+    past = [now.replace(hour=h, minute=0, second=0, microsecond=0) for h in SLOTS if now.hour >= h]
+    if past:
+        return past[-1]
+    return (now - dt.timedelta(days=1)).replace(hour=SLOTS[-1], minute=0, second=0, microsecond=0)
+
+
+def skip_if_done():
+    """GitHub 예약 실행은 몇 시간씩 밀리거나 빠지므로 30분마다 깨우고,
+       이번 수집 시각 이후 이미 수집했으면 오피넷을 부르지 않고 바로 끝낸다(배포도 안 함)."""
+    if os.environ.get("RUN_EVENT") != "schedule":
+        return                              # 수동 실행·코드 올림은 항상 수집
+    now = dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
+    start = slot_start(now)
+    try:
+        stamp = (fetch_published() or {}).get("stamp", 0)
+    except Exception:
+        stamp = 0
+    if stamp >= start.timestamp() * 1000:
+        print("이미 %s 이후에 수집했습니다. 다음 수집 시각까지 쉽니다." % start.strftime("%m-%d %H:%M"))
+        sys.exit(75)
+    print("%s 수집을 아직 안 했습니다. 지금 수집합니다." % start.strftime("%m-%d %H:%M"))
+
+
 if __name__ == "__main__":
+    skip_if_done()
     try:
         main()
     except ApiDown as e:
