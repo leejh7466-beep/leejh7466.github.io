@@ -7,7 +7,7 @@ on:
   schedule:
     # GitHub 예약 실행은 몇 시간씩 밀리거나 빠진다. 30분마다 깨우고,
     # 한국시간 09·13·18시 이후 아직 수집 안 했을 때만 실제로 수집한다(update.py skip_if_done)
-    - cron: "7,37 * * * *"
+    - cron: "9,39 * * * *"
 
 permissions:
   contents: read
