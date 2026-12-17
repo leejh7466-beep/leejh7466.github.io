@@ -396,15 +396,33 @@ def fetch_stations(key):
     if not out:
         raise ApiDown("인증은 됐지만 광주 주유소가 한 곳도 조회되지 않았습니다. 마지막 응답: %s / 받은 행 %d건 / 첫 행: %s"
                       % (LAST.get("aroundAll", "없음"), STATS.get("rows", 0), STATS.get("first", "없음")))
-    print("광주 %d곳 조회(전체 %d곳, 주소 새로 확인 %d곳, 다음으로 미룸 %d곳)"
-          % (len(out), len(rows), STATS["classified"], STATS.get("deferred", 0)))
+    print("광주 %d곳 조회(전체 %d곳, 좌표로 광주 밖 제외 %d곳, 주소 새로 확인 %d곳, 다음으로 미룸 %d곳)"
+          % (len(out), len(rows), STATS.get("geo_out", 0), STATS["classified"], STATS.get("deferred", 0)))
     fill_details(key, out)
     out += search_missing(key, out, set(rows))
     return out
 
 
 OUTSIDE = set()                             # 광주가 아니라고 확인된 주유소 번호(다음 수집 때 다시 묻지 않음)
-BBOX = (34.95, 35.32, 126.60, 127.08)       # 광주 둘레를 넉넉히 감싼 위도·경도 범위
+# 광주광역시 경계(통계청 2013 센서스용 행정구역경계를 단순화, [위도, 경도]). 화면 template.html 의 GJ 와 같은 자료
+GJ = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gwangju_boundary.json"), encoding="utf-8"))
+EDGE_M = 500                                # 경계에서 이 거리(m) 안쪽은 좌표만으로 단정하지 않고 주소를 확인한다
+
+
+def gj_where(lat, lon):
+    """(광주 안인지, 경계까지 거리 m). 좌표만으로 광주 안팎을 가려 상세조회 호출을 아낀다"""
+    inside, best = False, 1e18
+    kx, ky = 111320 * math.cos(math.radians(lat)), 110540
+    n = len(GJ)
+    for i in range(n):
+        (y1, x1), (y2, x2) = GJ[i], GJ[(i + 1) % n]
+        if (y1 > lat) != (y2 > lat) and lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1:
+            inside = not inside
+        ax, ay, bx, by = (x1 - lon) * kx, (y1 - lat) * ky, (x2 - lon) * kx, (y2 - lat) * ky
+        dx, dy = bx - ax, by - ay
+        u = max(0.0, min(1.0, -(ax * dx + ay * dy) / (dx * dx + dy * dy or 1e-9)))
+        best = min(best, math.hypot(ax + u * dx, ay + u * dy))
+    return inside, best
 
 
 def load_prev():
@@ -416,6 +434,9 @@ def load_prev():
         for st in pub.get("stations", []):
             if st.get("id"):
                 PREV[st["id"]] = st
+        for st in pub.get("others", []):    # 광주 주유소지만 가맹 목록에 없는 곳: 주소를 다시 묻지 않는다
+            if st.get("id"):
+                PREV.setdefault(st["id"], st)
         OUTSIDE.update(pub.get("outside", []))
     except Exception as e:
         print("직전 자료를 읽지 못했습니다(%s). 주소를 새로 확인합니다." % type(e).__name__)
@@ -436,8 +457,10 @@ def classify(key, uid, o, budget):
                 "cvs": k.get("cvs", False), "known": True}
     if uid in OUTSIDE:
         return None
-    if not (BBOX[0] <= lat <= BBOX[1] and BBOX[2] <= lon <= BBOX[3]):
+    inside, edge = gj_where(lat, lon)
+    if not inside and edge > EDGE_M:        # 좌표가 광주 경계 밖으로 확실함: 상세조회 없이 제외
         OUTSIDE.add(uid)
+        STATS["geo_out"] = STATS.get("geo_out", 0) + 1
         return None
     if STATS["classified"] >= budget:
         return None                         # 이번엔 호출 수를 아끼고 다음 수집 때 확인한다
@@ -698,7 +721,9 @@ def main():
                     st["p" + f] = p[f]
     now = dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
     data = {"demo": False, "generated": now.strftime("%Y-%m-%d %H:%M"),
-            "stamp": int(now.timestamp() * 1000), "stations": stations, "outside": sorted(OUTSIDE)}
+            "stamp": int(now.timestamp() * 1000), "stations": stations, "outside": sorted(OUTSIDE),
+            "others": [{k: s.get(k) for k in ("id", "name", "road", "jibun", "tel", "wash", "cvs")}
+                       for s in found if s.get("id") and s["id"] not in {x.get("id") for x in stations}]}
     write_site(data)
     with open("_site/stations.json", "w", encoding="utf-8") as f:   # 다음번 오피넷 장애 때 되살려 쓴다
         json.dump(data, f, ensure_ascii=False)
